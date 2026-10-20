@@ -67,7 +67,7 @@ pub fn default_chunk_material() -> ChunkMeshMaterial {
     }
 }
 
-const SHADER_ASSET_PATH: &str = "shaders/chunk_mesh_main.wgsl";
+const SHADER_ASSET_PATH: &str = "shaders/chunk_mesh_main.wesl";
 
 impl MaterialExtension for ChunkMeshMaterialExtension {
     fn vertex_shader() -> ShaderRef {
@@ -108,9 +108,10 @@ impl MaterialExtension for ChunkMeshMaterialExtension {
 }
 
 /// Creates a bevy mesh from a chunk, using neighboring chunks to determine culling&ambient occlusion information.
+/// Returns [`None`] when the chunk mesh is empty.
 #[allow(clippy::cognitive_complexity)]
 #[inline(never)]
-pub fn mesh_from_chunk(registry: &BlockRegistry, chunks: &ChunkRefNeighborhood<ClientData>) -> anyhow::Result<Mesh> {
+pub fn mesh_from_chunk(registry: &BlockRegistry, chunks: &ChunkRefNeighborhood<ClientData>) -> Result<Option<Mesh>> {
     // position relative to the central chunk
     #[inline(always)]
     fn get_block(chunks: &ChunkRefNeighborhood<ClientData>, position: AbsBlockPos) -> BlockEntry {
@@ -131,7 +132,7 @@ pub fn mesh_from_chunk(registry: &BlockRegistry, chunks: &ChunkRefNeighborhood<C
         // Assume the chunk is at (0,0,0), mesh is translated using transforms elsewhere
         let ipos = AbsBlockPos::new(cell_x, cell_y, cell_z);
         let voxel_entry = get_block(chunks, ipos);
-        let voxel_def = registry.lookup_id_to_object(voxel_entry.id).context("invalid block")?;
+        let voxel_def = registry.lookup_id_to_object(voxel_entry.id).wrap_err("invalid block")?;
         let voxel_std_meta = StandardShapeMetadata::from_meta(voxel_entry.metadata);
         let voxel_shape = if voxel_def.has_drawable_mesh {
             voxel_std_meta.shape()
@@ -157,7 +158,7 @@ pub fn mesh_from_chunk(registry: &BlockRegistry, chunks: &ChunkRefNeighborhood<C
             let touch_side = side_dir.opposite();
             let touch_pos = ipos + side_offset;
             let touch_entry = get_block(chunks, touch_pos);
-            let touch_def = registry.lookup_id_to_object(touch_entry.id).context("invalid block")?;
+            let touch_def = registry.lookup_id_to_object(touch_entry.id).wrap_err("invalid block")?;
             let touch_std_meta = StandardShapeMetadata::from_meta(touch_entry.metadata);
             let touch_shape = if touch_def.has_drawable_mesh {
                 touch_std_meta.shape()
@@ -182,7 +183,7 @@ pub fn mesh_from_chunk(registry: &BlockRegistry, chunks: &ChunkRefNeighborhood<C
                 for &ao_offset in vtx.ao_offsets.iter() {
                     let pos = ipos + RelBlockPos::from(voxel_orientation.unapply_to_ivec(ao_offset));
                     let block_entry = get_block(chunks, pos);
-                    let block_def = registry.lookup_id_to_object(block_entry.id).context("invalid block")?;
+                    let block_def = registry.lookup_id_to_object(block_entry.id).wrap_err("invalid block")?;
                     let block_std_meta = StandardShapeMetadata::from_meta(block_entry.metadata);
                     let block_shape = if block_def.has_drawable_mesh {
                         block_std_meta.shape()
@@ -231,6 +232,10 @@ pub fn mesh_from_chunk(registry: &BlockRegistry, chunks: &ChunkRefNeighborhood<C
         }
     }
 
+    if pos_buf.is_empty() {
+        return Ok(None);
+    }
+
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos_buf);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normal_buf);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, color_buf);
@@ -238,5 +243,5 @@ pub fn mesh_from_chunk(registry: &BlockRegistry, chunks: &ChunkRefNeighborhood<C
     mesh.insert_attribute(VERTEX_ATTRIBUTE_BARYCENTRIC_COLOR_OFFSET, barycentric_buf);
     mesh.insert_indices(Indices::U32(ibuf));
 
-    Ok(mesh)
+    Ok(Some(mesh))
 }

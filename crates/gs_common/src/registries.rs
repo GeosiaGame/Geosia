@@ -3,10 +3,12 @@
 
 use std::sync::Arc;
 
-use crate::registry::RegistryDeserializationError;
-use crate::voxel::biome::BiomeRegistry;
-use crate::voxel::generation::decorator::DecoratorRegistry;
-use crate::voxel::voxeltypes::BlockRegistry;
+use gs_schemas::registry::RegistryDeserializationError;
+use gs_schemas::voxel::biome::BiomeRegistry;
+use gs_schemas::voxel::generation::decorator::DecoratorRegistry;
+use gs_schemas::voxel::voxeltypes::BlockRegistry;
+
+use crate::entity::EntityRegistry;
 
 /// A struct holding all the relevant shared registries.
 #[derive(Clone)]
@@ -17,23 +19,27 @@ pub struct GameRegistries {
     pub biome_types: Arc<BiomeRegistry>,
     /// Decorator type definitions.
     pub decorator_types: Arc<DecoratorRegistry>,
+    /// Entity type definitions.
+    pub entity_types: Arc<EntityRegistry>,
 }
 
 impl GameRegistries {
     /// Serializes the registry bootstrap data.
-    pub fn serialize_ids(&self, builder: &mut crate::schemas::game_types_capnp::game_bootstrap_data::Builder) {
+    pub fn serialize_ids(&self, builder: &mut gs_schemas::schemas::game_types_capnp::game_bootstrap_data::Builder) {
         self.block_types
             .serialize_ids(&mut builder.reborrow().init_block_registry());
         self.biome_types
             .serialize_ids(&mut builder.reborrow().init_biome_registry());
         self.decorator_types
             .serialize_ids(&mut builder.reborrow().init_decorator_registry());
+        self.entity_types
+            .serialize_ids(&mut builder.reborrow().init_entity_registry());
     }
 
     /// Creates a derivative registry based on serialized bootstrap data.
     pub fn clone_with_serialized_ids(
         &self,
-        bundle: &crate::schemas::game_types_capnp::game_bootstrap_data::Reader,
+        bundle: &gs_schemas::schemas::game_types_capnp::game_bootstrap_data::Reader,
     ) -> Result<Self, RegistryDeserializationError> {
         let block_types = self
             .block_types
@@ -44,10 +50,14 @@ impl GameRegistries {
         let decorator_types = self
             .decorator_types
             .clone_with_serialized_ids(&bundle.get_decorator_registry()?)?;
+        let entity_types = self
+            .entity_types
+            .clone_with_serialized_ids(&bundle.get_entity_registry()?)?;
         Ok(Self {
             block_types: Arc::new(block_types),
             biome_types: Arc::new(biome_types),
             decorator_types: Arc::new(decorator_types),
+            entity_types: Arc::new(entity_types),
         })
     }
 }
