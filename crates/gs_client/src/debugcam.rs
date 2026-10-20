@@ -13,7 +13,6 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_egui::egui::{Align2, TextureOptions};
 use bevy_egui::input::egui_wants_any_input;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, EguiTextureHandle};
-use image::{ImageBuffer, Rgba};
 use gs_common::network::transport::PacketWrapper;
 use gs_common::raycast::{RaycastContext, raycast};
 use gs_common::voxel::plugin::{BlockRegistryHolder, CHUNK_LOAD_RADIUS};

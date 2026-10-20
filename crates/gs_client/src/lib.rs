@@ -149,12 +149,15 @@ pub fn builtin_client_game_registries() -> GameRegistries {
     gs_common::voxel::blocks::setup_basic_blocks(&mut block_types);
     let mut biome_types = Registry::default();
     gs_common::voxel::biomes::setup_basic_biomes(&mut biome_types);
+    let mut decorator_types = Registry::default();
+    gs_common::voxel::decorators::setup_basic_decorators(&mut decorator_types);
     let mut entity_types = Registry::default();
     setup_standard_client_entities(&mut entity_types);
 
     GameRegistries {
         block_types: Arc::new(block_types),
         biome_types: Arc::new(biome_types),
+        decorator_types: Arc::new(decorator_types),
         entity_types: Arc::new(entity_types),
     }
 }

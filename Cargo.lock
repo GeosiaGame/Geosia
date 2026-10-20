@@ -3849,7 +3849,6 @@ dependencies = [
  "spade",
  "static_assertions",
  "thiserror 2.0.21",
- "thread_local",
  "tokio",
  "tokio-util",
  "tracing",

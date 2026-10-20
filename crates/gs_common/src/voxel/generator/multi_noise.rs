@@ -1,13 +1,13 @@
 //! Standard multi noise world generator.
 //! Biomes are decided for every 2x2 block 'quart' instead of every block to save system resources.
 
-use std::ops::{Add, AddAssign, Deref, Sub, SubAssign};
-use std::sync::Arc;
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::mem::MaybeUninit;
-use std::rc::Rc;
 use std::iter::zip;
+use std::mem::MaybeUninit;
+use std::ops::{Add, AddAssign, Deref, Sub, SubAssign};
+use std::rc::Rc;
+use std::sync::Arc;
 
 use bevy_math::{DVec2, IVec2, Vec3Swizzles};
 use gs_schemas::{
@@ -28,13 +28,13 @@ use spade::handles::{FixedVertexHandle, VertexHandle};
 use spade::{DelaunayTriangulation, HasPosition, Point2, Triangulation};
 use tracing::debug;
 
+use crate::voxel::biomes::*;
+use crate::voxel::generator::noises::*;
 use gs_schemas::coordinates::*;
 use gs_schemas::registry::RegistryNameRef;
 use gs_schemas::voxel::chunk_storage::{ChunkStorage, PaletteStorage};
 use gs_schemas::voxel::generation::decorator::DecoratorRegistry;
 use gs_schemas::voxel::generation::{Context, VoxelGenerator};
-use crate::voxel::generator::noises::*;
-use crate::voxel::biomes::*;
 
 /// Biome size in chunks
 ///
@@ -43,6 +43,8 @@ pub const BIOME_SIZE: f64 = 1.0;
 
 const BIOME_BLEND_RADIUS: f64 = 32.0;
 const BIOME_BLEND_RADIUS2: f64 = BIOME_BLEND_RADIUS * BIOME_BLEND_RADIUS;
+
+const INTERPOLATION_FACTOR: f64 = CHUNK_DIM_QUARTD;
 
 const THREE_CHUNK_DIM_QUARTZ: usize = CHUNK_DIM_QUARTZ * 3;
 /// offset for noise value lists so that they can contain values `-1..1` chunks around the current chunk.
@@ -58,6 +60,16 @@ const fn table_index(x: i32, z: i32) -> usize {
     x + z * THREE_CHUNK_DIM_QUARTZ
 }
 
+const CONVERTER_FN: fn(i32) -> f64 = |pos: i32| pos as f64;
+type Converter<Source> = Convert<i32, f64, Source, fn(i32) -> f64, DIMS>;
+type TypedNoises = Noises<
+    Converter<Interpolate<f64, Fbm<OpenSimplex>, DIMS>>,
+    Converter<Fbm<OpenSimplex>>,
+    Converter<Fbm<OpenSimplex>>,
+    Converter<Fbm<OpenSimplex>>,
+    Converter<Fbm<Value>>
+>;
+
 /// Standard world generator implementation
 pub struct MultiNoiseGenerator {
     biome_registry: Arc<BiomeRegistry>,
@@ -66,7 +78,8 @@ pub struct MultiNoiseGenerator {
 
     seed: u64,
 
-    noises: Noises,
+    // ts stupid btw
+    noises: TypedNoises,
     point_offset_noise: OpenSimplex,
 
     default_biome_id: RegistryId,
@@ -162,9 +175,9 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
                 let g_pos = position.block_pos(b_pos);
 
                 let shift = RelBlockPos::new(
-                    <OpenSimplex as NoiseNDTo2D<i32, f64, 4>>::get_2d(&self.point_offset_noise, [g_pos.x, g_pos.z]) as i32,
+                    <OpenSimplex as NoiseNDTo2D<i32, f64, DIMS>>::get_2d(&self.point_offset_noise, [g_pos.x, g_pos.z]) as i32,
                     0,
-                    <OpenSimplex as NoiseNDTo2D<i32, f64, 4>>::get_2d(&self.point_offset_noise, [g_pos.x, -g_pos.z]) as i32,
+                    <OpenSimplex as NoiseNDTo2D<i32, f64, DIMS>>::get_2d(&self.point_offset_noise, [g_pos.x, -g_pos.z]) as i32,
                 );
                 let g_pos = g_pos + shift;
 
@@ -196,9 +209,9 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
                 let g_pos = AbsBlockPos::from(position) + b_pos;
 
                 let shift = RelBlockPos::new(
-                    <OpenSimplex as NoiseNDTo2D<i32, f64, 4>>::get_2d(&self.point_offset_noise, [-g_pos.x, g_pos.z]) as i32,
+                    <OpenSimplex as NoiseNDTo2D<i32, f64, DIMS>>::get_2d(&self.point_offset_noise, [-g_pos.x, g_pos.z]) as i32,
                     0,
-                    <OpenSimplex as NoiseNDTo2D<i32, f64, 4>>::get_2d(&self.point_offset_noise, [g_pos.x, -g_pos.z]) as i32,
+                    <OpenSimplex as NoiseNDTo2D<i32, f64, DIMS>>::get_2d(&self.point_offset_noise, [g_pos.x, -g_pos.z]) as i32,
                 );
                 let b_pos = b_pos + shift;
 
@@ -245,23 +258,23 @@ impl MultiNoiseGenerator {
 
             seed,
 
-            noises: Noises {
+            noises: TypedNoises {
                 base_terrain_noise: configure_noise_interpolation(Fbm::<OpenSimplex>::new(seed_int)
                     .set_octaves(&[-4.0, 1.0, 1.0, 0.0])),
-                elevation_noise: configure_noise_interpolation(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(1347))
+                elevation_noise: convert_noise_pos_to_i32(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(1347))
                     .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                temperature_noise: configure_noise_interpolation(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(2349))
+                temperature_noise: convert_noise_pos_to_i32(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(2349))
                     .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                moisture_noise: configure_noise_interpolation(Fbm::<OpenSimplex>::new(seed_int.wrapping_shl(3243))
+                moisture_noise: convert_noise_pos_to_i32(Fbm::<OpenSimplex>::new(seed_int.wrapping_shl(3243))
                     .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                weird_noise: configure_noise_interpolation(Fbm::<Value>::new(seed_int.wrapping_shr(9357))
+                weird_noise: convert_noise_pos_to_i32(Fbm::<Value>::new(seed_int.wrapping_shr(9357))
                     .set_octaves(&[4.0, 2.0, 0.0, 4.0, -25.0])),
             },
             point_offset_noise: OpenSimplex::new(seed_int.wrapping_mul(5463)),
         }
     }
 
-    fn place_decorators(
+    fn place_decorators<'a>(
         chunk: &mut PaletteStorage<BlockEntry>,
         biomes: &SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>,
 
@@ -274,15 +287,16 @@ impl MultiNoiseGenerator {
 
         height: i32,
         elevation: f64, temperature: f64, moisture: f64,
-        weird_noise: &Box<dyn NoiseFn<i32, 4> + Send + Sync>,
+        weird_noise: &'a Converter<Fbm<Value>>,
     ) {
+        let weird_noise: Box<dyn NoiseFn<i32, DIMS> + Send + Sync> = Box::new(weird_noise.clone());
         for (_, _, decorator) in decorator_registry.iter() {
             if !biomes.iter().any(|b| decorator.biomes.contains_value(b.lookup(biome_registry).unwrap(), biome_registry)) {
                 continue;
             }
             let g_pos = in_chunk_pos + AbsBlockPos::from(chunk_pos);
-            if (decorator.placement_check)(decorator, weird_noise, g_pos, height, elevation, temperature, moisture) {
-                (decorator.placer)(decorator, chunk, weird_noise, in_chunk_pos, chunk_pos, block_registry);
+            if (decorator.placement_check)(decorator, &weird_noise, g_pos, height, elevation, temperature, moisture) {
+                (decorator.placer)(decorator, chunk, &weird_noise, in_chunk_pos, chunk_pos, block_registry);
             }
         }
     }
@@ -292,9 +306,11 @@ impl MultiNoiseGenerator {
         chunk_pos: IVec2,
         biome_registry: &BiomeRegistry,
         blend: &SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>,
-        noises: &Noises,
+        noises: &TypedNoises,
     ) -> i32 {
-        let nf = |p: IVec2, b: &BiomeDefinition| ((b.surface_noise)(p, &noises.base_terrain_noise) + 1.0) / 2.0;
+        let base_terrain_noise = noises.base_terrain_noise.clone();
+        let base_terrain_noise: Box<dyn NoiseFn<i32, DIMS> + Send + Sync> = Box::new(base_terrain_noise);
+        let nf = |p: IVec2, b: &BiomeDefinition| ((b.surface_noise)(p, &base_terrain_noise) + 1.0) / 2.0;
         let pos = IVec2::new(
             ((in_chunk_quart_pos.x * QUART_DIM + (chunk_pos.x * CHUNK_DIM)) as f64 / GLOBAL_SCALE_MOD) as i32,
             ((in_chunk_quart_pos.y * QUART_DIM + (chunk_pos.y * CHUNK_DIM)) as f64 / GLOBAL_SCALE_MOD) as i32,
@@ -312,7 +328,7 @@ impl MultiNoiseGenerator {
         (heights / weights) as i32
     }
 
-    fn make_center(point: IVec2, centers: &mut Vec<Center>, center_map: &mut HashMap<IVec2, usize>, noises: &Noises) -> usize {
+    fn make_center(point: IVec2, centers: &mut Vec<Center>, center_map: &mut HashMap<IVec2, usize>, noises: &TypedNoises) -> usize {
         *center_map.entry(point).or_insert_with(|| {
             let mut center = Center::new(point);
             let index = centers.len();
@@ -459,11 +475,11 @@ impl MultiNoiseGenerator {
             .collect_vec()
     }
 
-    fn make_noise(noises: &Noises, point: IVec2) -> NoiseValues {
+    fn make_noise(noises: &TypedNoises, point: IVec2) -> NoiseValues {
         let point = [point.x / GLOBAL_SCALE_MOD as i32, point.y / GLOBAL_SCALE_MOD as i32];
-        let elevation = (*noises.elevation_noise).get_2d(point);
-        let temperature = (*noises.temperature_noise).get_2d(point);
-        let moisture = (*noises.moisture_noise).get_2d(point);
+        let elevation = (noises.elevation_noise).get_2d(point);
+        let temperature = (noises.temperature_noise).get_2d(point);
+        let moisture = (noises.moisture_noise).get_2d(point);
 
         NoiseValues {
             elevation,
@@ -516,7 +532,6 @@ impl MultiNoiseGenerator {
             // could not find a biome
             debug!("found no biome for point {:?}, noise values: {:?}. Using default biome.", center.point, center.noise);
             center.biome = Some(self.default_biome_id);
-
             let default_biome = self.biome_registry.lookup_id_to_object(self.default_biome_id);
             debug!("picked {default_biome:?}");
         }
@@ -599,17 +614,27 @@ impl MultiNoiseGenerator {
     }
 }
 
-fn configure_noise_interpolation<'a, Source>(source: Source) -> Box<dyn NoiseFn<i32, 4> + Send + Sync + 'a>
+fn configure_noise_interpolation<Source>(source: Source) -> Converter<Interpolate<f64, Source, DIMS>>
 where
-    Source: NoiseFn<f64, 4> + Send + Sync + 'a
+    Source: NoiseFn<f64, DIMS> + Send + Sync
 {
-    Box::new(Convert::<i32, f64, _, _, 4>::new(
+    convert_noise_pos_to_i32(
         Interpolate::new(
             source,
-            QUART_DIM as f64
-        ),
-        |pos: i32| pos as f64
-    ))
+            // every other index should be 1.0 (2nd, 4th, ...) and the others should be INTERPOLATION_FACTOR
+            [INTERPOLATION_FACTOR, 1.0]
+        )
+    )
+}
+
+fn convert_noise_pos_to_i32<Source>(source: Source) -> Converter<Source>
+where
+    Source: NoiseFn<f64, DIMS> + Send + Sync
+{
+    Converter::new(
+        source,
+        CONVERTER_FN
+    )
 }
 
 fn spade_point_to_vector(point: Point2<f64>) -> IVec2 {

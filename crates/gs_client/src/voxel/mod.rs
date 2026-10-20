@@ -13,7 +13,6 @@ use gs_schemas::mutwatcher::MutWatcher;
 use gs_schemas::schemas::CapnpExt;
 use gs_schemas::voxel::chunk::Chunk;
 use gs_schemas::voxel::chunk_group::ChunkGroup;
-use gs_schemas::dependencies::itertools::Itertools;
 use meshgen::mesh_from_chunk;
 use smallvec::SmallVec;
 
@@ -167,7 +166,7 @@ fn client_chunk_mesher_system(
         let chunk_mesh = {
             // skip creating a mesh for this chunk if it's completely empty
             let any_chunk_block_filled = match chunk.blocks.iter()
-                .map(|ventry| block_registry.lookup_id_to_object(ventry.id).context("invalid block"))
+                .map(|ventry| block_registry.lookup_id_to_object(ventry.id).wrap_err("invalid block"))
                 .process_results(|mut iter| iter.any(|x| x.has_drawable_mesh)) {
                 Ok(any_filled) => any_filled,
                 Err(e) => {
@@ -190,10 +189,10 @@ fn client_chunk_mesher_system(
                     }
                 };
                 // require a nonempty mesh because Bevy doesn't like empty meshes
-                if mesh.count_vertices() == 0 {
+                if let Some(ref mesh) = mesh && mesh.count_vertices() == 0 {
                     None
                 } else {
-                    Some(mesh)
+                    mesh
                 }
             }
         };

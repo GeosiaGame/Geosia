@@ -56,6 +56,8 @@ pub const QUART_DIM: i32 = 2;
 /// Length of a side of a chunk in quarts
 pub const CHUNK_DIM_QUART: i32 = CHUNK_DIM / QUART_DIM;
 /// Length of a side of a chunk in quarts
+pub const CHUNK_DIM_QUARTD: f64 = CHUNK_DIM_QUART as f64;
+/// Length of a side of a chunk in quarts
 pub const CHUNK_DIM_QUARTZ: usize = CHUNK_DIM_QUART as usize;
 /// Number of blocks on the face of a chunk
 pub const CHUNK_DIM_QUART2: i32 = CHUNK_DIM_QUART * CHUNK_DIM_QUART;

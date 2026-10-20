@@ -1,19 +1,21 @@
 //! All Biome-related types
 
-use std::fmt::{Debug, Display};
-use std::hash::{Hash, Hasher};
-use bevy_color::Srgba;
-use bevy_math::IVec2;
-use noise::NoiseFn;
-use serde::{Deserialize, Serialize};
-use crate::coordinates::AbsBlockPos;
 use super::{
     generation::Context,
     voxeltypes::{BlockEntry, BlockRegistry},
 };
-use crate::registry::{Registry, RegistryId, RegistryName, RegistryObject};
+use crate::coordinates::AbsBlockPos;
 use crate::range::Range;
+use crate::registry::{Registry, RegistryId, RegistryName, RegistryObject};
+use bevy_color::Srgba;
+use bevy_math::IVec2;
+use noise::NoiseFn;
+use serde::{Deserialize, Serialize};
+use std::fmt::{Debug, Display};
+use std::hash::{Hash, Hasher};
 
+/// Amount of dimensions used for world generation. 2 -> no looping; 3 -> looping in 1 horizontal direction; 4 -> looping in both horizontal directions
+pub const DIMS: usize = 2;
 
 /// Global scale modification, every other value is multiplied with this.
 pub const GLOBAL_SCALE_MOD: f64 = 64.0;
@@ -51,7 +53,7 @@ impl BiomeEntry {
 pub type BlockRuleSourceFunction = fn(pos: AbsBlockPos, ctx: &Context, registry: &BlockRegistry) -> Option<BlockEntry>;
 /// A surface noise function.
 /// Return
-pub type SurfaceNoiseFunction = fn(pos: IVec2, noise: &Box<dyn NoiseFn<i32, 4> + Send + Sync>) -> f64;
+pub type SurfaceNoiseFunction = fn(pos: IVec2, noise: &Box<dyn NoiseFn<i32, DIMS> + Send + Sync>) -> f64;
 
 /// A named registry of biome definitions.
 pub type BiomeRegistry = Registry<BiomeDefinition>;
@@ -114,18 +116,25 @@ impl RegistryObject for BiomeDefinition {
 }
 
 /// Different noise layers for biome generation.
-pub struct Noises {
+pub struct Noises<Base, Elevation, Temperature, Moisture, Weird>
+    where
+        Base: NoiseFn<i32, DIMS> + Send + Sync,
+        Elevation: NoiseFn<i32, DIMS> + Send + Sync,
+        Temperature: NoiseFn<i32, DIMS> + Send + Sync,
+        Moisture: NoiseFn<i32, DIMS> + Send + Sync,
+        Weird: NoiseFn<i32, DIMS> + Send + Sync,
+{
     /// Base noise from which all other noises are derived from
-    pub base_terrain_noise: Box<dyn NoiseFn<i32, 4> + Send + Sync>,
+    pub base_terrain_noise: Base,
     /// Height noise (0~5)
-    pub elevation_noise: Box<dyn NoiseFn<i32, 4> + Send + Sync>,
+    pub elevation_noise: Elevation,
     /// Temperature noise (0~5)
-    pub temperature_noise: Box<dyn NoiseFn<i32, 4> + Send + Sync>,
+    pub temperature_noise: Temperature,
     /// Moisture noise (0~5)
-    pub moisture_noise: Box<dyn NoiseFn<i32, 4> + Send + Sync>,
+    pub moisture_noise: Moisture,
     /// Weird noise (-4~4)
     /// use for seemingly random values that need to be deterministic, e.g. decorators
-    pub weird_noise: Box<dyn NoiseFn<i32, 4> + Send + Sync>,
+    pub weird_noise: Weird,
 }
 
 /// The registry name of [`VOID_BIOME`]
