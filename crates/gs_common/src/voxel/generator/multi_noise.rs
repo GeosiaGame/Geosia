@@ -32,18 +32,18 @@ pub const BIOME_SIZE: f64 = 1.0;
 const INTERPOLATION_FACTOR: i32 = QUART_DIM;
 const TRIANGULATION_INTERPOLATION_FLATNESS: f64 = 1.0;
 
-const THREE_CHUNK_DIM_QUARTZ: usize = CHUNK_DIM_QUARTZ * 3;
+const THREE_CHUNK_DIMZ: usize = CHUNK_DIMZ * 3;
 /// offset for noise value lists so that they can contain values `-1..1` chunks around the current chunk.
-const NOISE_TABLE_OFFSET: i32 = CHUNK_DIM_QUART * 2;
+const NOISE_TABLE_OFFSET: i32 = CHUNK_DIM * 2;
 /// size of list 3x3 chunk area-sized list offset by [`NOISE_TABLE_OFFSET`] so that no values are negative.
-const NOISE_TABLE_SIZE: usize = (CHUNK_DIM_QUART2 * 9 + NOISE_TABLE_OFFSET) as usize;
+const NOISE_TABLE_SIZE: usize = (CHUNK_DIM2 * 9 + NOISE_TABLE_OFFSET) as usize;
 
 const fn table_index(x: i32, z: i32) -> usize {
-    assert!(x < NOISE_TABLE_OFFSET && x >= -CHUNK_DIM_QUART);
-    assert!(z < NOISE_TABLE_OFFSET && z >= -CHUNK_DIM_QUART);
-    let x = (x + CHUNK_DIM_QUART) as usize;
-    let z = (z + CHUNK_DIM_QUART) as usize;
-    x + z * THREE_CHUNK_DIM_QUARTZ
+    assert!(x < NOISE_TABLE_OFFSET && x >= -CHUNK_DIM);
+    assert!(z < NOISE_TABLE_OFFSET && z >= -CHUNK_DIM);
+    let x = (x + CHUNK_DIM) as usize;
+    let z = (z + CHUNK_DIM) as usize;
+    x + z * THREE_CHUNK_DIMZ
 }
 
 // ts stupid btw
@@ -91,20 +91,10 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
         }
 
         let vparams: [(SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64), i32); NOISE_TABLE_SIZE] = {
-            let interpolated_cached_noise = Interpolate::<i32, _, DIMS>::new(
-                Cache::new(
-                    Convert::<i32, f64, _, DIMS>::new(
-                        &self.noises.base_terrain_noise,
-                        |v| v as f64,
-                    ),
-                ),
-                [INTERPOLATION_FACTOR; DIMS],
-            );
-
             let mut vparams: [MaybeUninit<(SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64), i32)>; NOISE_TABLE_SIZE] = unsafe { MaybeUninit::uninit().assume_init() };
             for (i, v) in vparams[..].iter_mut().enumerate() {
-                let ix = (i % THREE_CHUNK_DIM_QUARTZ) as i32 - CHUNK_DIM_QUART;
-                let iz = ((i / THREE_CHUNK_DIM_QUARTZ) % THREE_CHUNK_DIM_QUARTZ) as i32 - CHUNK_DIM_QUART;
+                let ix = (i % THREE_CHUNK_DIMZ) as i32 - CHUNK_DIM;
+                let iz = ((i / THREE_CHUNK_DIMZ) % THREE_CHUNK_DIMZ) as i32 - CHUNK_DIM;
                 let ipos = IVec2::new(ix, iz);
 
                 let pos = ipos.as_dvec2().add(point);
@@ -118,7 +108,7 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
                     chunk_pos.xz(),
                     &self.biome_registry,
                     &blended_biomes,
-                    &interpolated_cached_noise,
+                    &self.noises.base_terrain_noise,
                 );
                 v.write((blended_biomes, noise, h));
             }
@@ -127,10 +117,11 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
 
         let (air_block_id, _) = self.block_registry
             .lookup_name_to_object(EMPTY_BLOCK_NAME.as_ref()).unwrap();
+
         let mut chunk = Chunk::new(BlockEntry::new(air_block_id, 0), extra_data);
 
-        for (quart_x, quart_y, quart_z) in iproduct!(0..CHUNK_DIM_QUART, 0..CHUNK_DIM_QUART, 0..CHUNK_DIM_QUART) {
-            let index = table_index(quart_x, quart_z);
+        for (ix, iy, iz) in iproduct!(0..CHUNK_DIM, 0..CHUNK_DIM, 0..CHUNK_DIM) {
+            let index = table_index(ix, iz);
             let (ref blended_biomes, _, height) = vparams[index];
 
             let mut biomes: SmallVec<[(&BiomeDefinition, f64); EXPECTED_BIOME_COUNT]> = SmallVec::new();
@@ -142,42 +133,33 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
             // sort by descending block influence (largest first)
             biomes.sort_by(|(_, w1), (_, w2)| w2.total_cmp(w1));
 
-            for (ox, oy, oz) in iproduct!(0..QUART_DIM, 0..QUART_DIM, 0..QUART_DIM) {
-                let b_pos = InChunkPos::try_new(quart_x * QUART_DIM + ox, quart_y * QUART_DIM + oy, quart_z * QUART_DIM + oz).unwrap();
-                let g_pos = chunk_pos.block_pos(b_pos);
+            let b_pos = InChunkPos::try_new(ix, iy, iz).unwrap();
+            let g_pos = chunk_pos.block_pos(b_pos);
 
-                let shift = RelBlockPos::new(
-                    <OpenSimplex as NoiseNDTo2D<i32, f64, DIMS>>::get_2d(&self.point_offset_noise, [g_pos.x, g_pos.z]) as i32,
-                    0,
-                    <OpenSimplex as NoiseNDTo2D<i32, f64, DIMS>>::get_2d(&self.point_offset_noise, [g_pos.x, -g_pos.z]) as i32,
-                );
-                let g_pos = g_pos + shift;
-
-                for (biome, _) in biomes.iter() {
-                    let ctx = Context {
-                        seed: self.seed,
-                        chunk: &chunk.blocks,
-                        ground_y: height,
-                        sea_level: 0, /* hardcoded for now... */
-                    };
-                    let result = (biome.block_picker)(g_pos, &ctx, &self.block_registry);
-                    if let Some(result) = result {
-                        chunk.blocks.put(b_pos, result);
-                    }
+            for (biome, _) in biomes.iter() {
+                let ctx = Context {
+                    seed: self.seed,
+                    chunk: &chunk.blocks,
+                    ground_y: height,
+                    sea_level: 0, /* hardcoded for now... */
+                };
+                let result = (biome.block_picker)(g_pos, &ctx, &self.block_registry);
+                if let Some(result) = result {
+                    chunk.blocks.put(b_pos, result);
                 }
             }
         }
 
         // FIXME this is way too slow, make biome noise & placement be precomputed.
         for (ix, iz) in iproduct!(
-            -CHUNK_DIM_QUART..NOISE_TABLE_OFFSET,
-            -CHUNK_DIM_QUART..NOISE_TABLE_OFFSET
+            -CHUNK_DIM..NOISE_TABLE_OFFSET,
+            -CHUNK_DIM..NOISE_TABLE_OFFSET
         ) {
             let index = table_index(ix, iz);
             let (ref blend, (elevation, temperature, moisture), height) = vparams[index];
 
-            for (ox, iy, oz) in iproduct!(0..QUART_DIM, -CHUNK_DIM..(CHUNK_DIM * 2), 0..QUART_DIM) {
-                let b_pos = RelBlockPos::new(ix * QUART_DIM + ox, iy, iz * QUART_DIM + oz);
+            for iy in -CHUNK_DIM..(CHUNK_DIM * 2) {
+                let b_pos = RelBlockPos::new(ix, iy, iz);
                 let g_pos = AbsBlockPos::from(chunk_pos) + b_pos;
 
                 let shift = RelBlockPos::new(
