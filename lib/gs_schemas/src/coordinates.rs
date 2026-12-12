@@ -52,7 +52,7 @@ pub const CHUNK_DIM3V: Vec3A = Vec3A::splat(CHUNK_DIMF);
 pub const CHUNK_DIM3IV: IVec3 = IVec3::splat(CHUNK_DIM);
 
 /// Length of a side of a quart in blocks
-pub const QUART_DIM: i32 = 2;
+pub const QUART_DIM: i32 = 4;
 /// Length of a side of a quart in blocks
 pub const QUART_DIMD: f64 = QUART_DIM as f64;
 /// Length of a side of a chunk in quarts
