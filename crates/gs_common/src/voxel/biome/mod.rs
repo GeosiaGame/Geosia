@@ -2,7 +2,6 @@
 
 pub mod decorator;
 
-use bevy_math::IVec2;
 use gs_schemas::coordinates::AbsBlockPos;
 use gs_schemas::registry::{Registry, RegistryObject};
 use gs_schemas::voxel::voxeltypes::{BlockEntry, BlockRegistry};
@@ -10,6 +9,7 @@ use noise::NoiseFn;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display};
 use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
 
 use crate::prelude::*;
 use crate::range::Range;
@@ -54,7 +54,7 @@ impl BiomeEntry {
 pub type BlockPicker = fn(pos: AbsBlockPos, ctx: &Context, registry: &BlockRegistry) -> Option<BlockEntry>;
 /// A surface noise function.
 /// Return
-pub type SurfaceNoise = fn(pos: IVec2, noise: &Box<dyn NoiseFn<i32, DIMS> + Send + Sync>) -> f64;
+pub type SurfaceNoise = fn(pos: IVec2, noise: &(dyn NoiseFn<i32, DIMS> + Send + Sync)) -> f64;
 
 /// A definition of a biome type, specifying properties such as registry name, shape, textures.
 #[derive(Clone)]
@@ -134,6 +134,8 @@ pub struct Noises<T, Base, Elevation, Temperature, Moisture, Weird>
     /// Weird noise (-4~4)
     /// use for seemingly random values that need to be deterministic, e.g. decorators
     pub weird_noise: Weird,
+
+    pub(crate) _marker: PhantomData<T>
 }
 
 /// The registry name of [`VOID_BIOME`]

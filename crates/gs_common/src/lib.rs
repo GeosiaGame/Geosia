@@ -350,8 +350,6 @@ impl GameServer {
             Arc::clone(&biome_registry),
             Arc::clone(&block_registry),
             Arc::clone(&decorator_registry),
-            voxel::biomes::PLAINS_BIOME_NAME.as_ref(),
-            voxel::biome::VOID_BIOME_NAME.as_ref(),
         );
         /*
         let generator = FlatGenerator::new(5, [

@@ -17,7 +17,7 @@ use crate::voxel::biome::{BiomeDefinition, DIMS};
 pub type DecoratorPlacer = fn(
     definition: &DecoratorDefinition,
     chunk: &mut PaletteStorage<BlockEntry>,
-    noise: &Box<dyn NoiseFn<i32, DIMS> + Send + Sync>,
+    noise: &Box<dyn NoiseFn<f64, DIMS> + Send + Sync>,
     chunk_relative_pos: RelBlockPos,
     absolute_pos: AbsChunkPos,
     blocks: &BlockRegistry,
@@ -25,7 +25,7 @@ pub type DecoratorPlacer = fn(
 /// A count function.
 /// return `true` if a decorator should be placed at this position.
 pub type DecoratorPlacementCheck =
-    fn(definition: &DecoratorDefinition, noise: &Box<dyn NoiseFn<i32, DIMS> + Send + Sync>, pos: AbsBlockPos, surface_height: i32, elevation: f64, temperature: f64, moisture: f64) -> bool;
+    fn(definition: &DecoratorDefinition, noise: &Box<dyn NoiseFn<f64, DIMS> + Send + Sync>, pos: AbsBlockPos, surface_height: i32, elevation: f64, temperature: f64, moisture: f64) -> bool;
 
 /// A named registry of biome definitions.
 pub type DecoratorRegistry = Registry<DecoratorDefinition>;

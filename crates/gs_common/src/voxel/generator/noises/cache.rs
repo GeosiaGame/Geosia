@@ -8,7 +8,7 @@ use noise::NoiseFn;
 /// Caching a noise function is useful if it is used as a source function for multiple noise functions. If a source
 /// function is not cached, the source function will redundantly calculate the same output value once for each noise
 /// function in which it is included.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Cache<T, Source, const DIM: usize> {
     /// Outputs the value to be cached.
     pub source: Source,
