@@ -478,6 +478,7 @@ fn generated_chunk_minimap_gizmo(
     } else {
         image.clear(&BLANK_COLOR.0);
     }
+    image.sampler = ImageSampler::nearest();
 
     let Ok(ctx) = ui.ctx_mut() else { return };
 
