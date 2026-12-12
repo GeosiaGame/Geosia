@@ -491,8 +491,7 @@ fn generated_chunk_minimap_gizmo(
     let camera_zero: Vec3A = camera.translation.into();
 
     let current_c_pos = AbsChunkPos::from(WorldPos::from_vec3(camera_zero).as_blockpos());
-    for (x, y, z) in iproduct!(
-        -MINIMAP_IMAGE_HALF_SIZE..=MINIMAP_IMAGE_HALF_SIZE,
+    for (x, z) in iproduct!(
         -MINIMAP_IMAGE_HALF_SIZE..=MINIMAP_IMAGE_HALF_SIZE,
         -MINIMAP_IMAGE_HALF_SIZE..=MINIMAP_IMAGE_HALF_SIZE
     ) {
@@ -502,17 +501,18 @@ fn generated_chunk_minimap_gizmo(
             continue;
         }
 
-        let current_chunk = voxels
-            .loaded_chunks()
-            .get_chunk(current_c_pos + RelChunkPos::new(x, y, z));
-        if current_chunk.is_some() {
-            let LinearRgba { red: luma, .. } = image.get_color_at(p_x, p_y).expect("invalid color").to_linear();
-
-            const SINGLE_STEP_LUMA: f32 = 1.0 / CHUNK_LOAD_RADIUS as f32;
-            image
-                .set_color_at(p_x, p_y, LinearRgba::gray(luma + SINGLE_STEP_LUMA).into())
-                .expect("invalid color");
+        let mut total = 0;
+        for y in -CHUNK_LOAD_RADIUS..=CHUNK_LOAD_RADIUS {
+            let current_chunk = voxels
+                .loaded_chunks()
+                .get_chunk(current_c_pos + RelChunkPos::new(x, y, z));
+            if current_chunk.is_some() {
+                total += 1;
+            }
         }
+        const SINGLE_STEP_LUMA: f32 = 1.0 / (2 * CHUNK_LOAD_RADIUS) as f32;
+        image.set_color_at(p_x, p_y, LinearRgba::gray(SINGLE_STEP_LUMA * total as f32).into())
+            .expect("invalid color");
     }
 
     egui::Window::new("Generated Chunk Minimap")
