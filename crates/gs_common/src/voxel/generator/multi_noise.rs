@@ -257,7 +257,7 @@ impl MultiNoiseGenerator {
         chunk_pos: IVec2,
         biome_registry: &BiomeRegistry,
         blended_biomes: &SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>,
-        base_terrain_noise: &(dyn NoiseFn<i32, DIMS> + Send + Sync),
+        base_terrain_noise: &dyn NoiseFn<f64, DIMS>,
     ) -> i32 {
         let pos = IVec2::new(
             ((in_chunk_quart_pos.x * QUART_DIM + (chunk_pos.x * CHUNK_DIM)) as f64 / GLOBAL_SCALE_MOD) as i32,

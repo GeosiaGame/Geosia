@@ -1,5 +1,5 @@
+use std::cell::RefCell;
 use std::hash::Hash;
-use std::sync::Arc;
 use hashbrown::HashMap;
 use noise::NoiseFn;
 
@@ -11,16 +11,16 @@ use noise::NoiseFn;
 #[derive(Debug)]
 pub struct Cache<T, Source, const DIM: usize> {
     /// Outputs the value to be cached.
-    pub source: Source,
+    source: Source,
 
-    cache: Arc<HashMap<[T; DIM], f64>>,
+    cache: RefCell<HashMap<[T; DIM], f64>>,
 }
 
 impl<T, Source, const DIM: usize> Cache<T, Source, DIM> {
     pub fn new(source: Source) -> Self {
         Cache {
             source,
-            cache: Arc::new(HashMap::new()),
+            cache: RefCell::new(HashMap::new()),
         }
     }
 }
@@ -31,12 +31,11 @@ where
     Source: NoiseFn<T, DIM>,
 {
     fn get(&self, point: [T; DIM]) -> f64 {
-        if let Some(&value) = self.cache.get(&point) {
+        if let Some(&value) = RefCell::borrow(&self.cache).get(&point) {
             value
         } else {
             let value = self.source.get(point);
-            let mut map = Arc::clone(&self.cache);
-            Arc::get_mut(&mut map).unwrap().insert(point, value);
+            RefCell::borrow_mut(&self.cache).insert(point, value);
             value
         }
     }

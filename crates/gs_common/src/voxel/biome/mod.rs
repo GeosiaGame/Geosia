@@ -54,7 +54,7 @@ impl BiomeEntry {
 pub type BlockPicker = fn(pos: AbsBlockPos, ctx: &Context, registry: &BlockRegistry) -> Option<BlockEntry>;
 /// A surface noise function.
 /// Return
-pub type SurfaceNoise = fn(pos: IVec2, noise: &(dyn NoiseFn<i32, DIMS> + Send + Sync)) -> f64;
+pub type SurfaceNoise = fn(pos: IVec2, noise: &dyn NoiseFn<f64, DIMS>) -> f64;
 
 /// A definition of a biome type, specifying properties such as registry name, shape, textures.
 #[derive(Clone)]

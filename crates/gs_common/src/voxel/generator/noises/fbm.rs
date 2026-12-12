@@ -66,6 +66,11 @@ where
     sources
 }
 
+fn calc_scale_factor(octaves: &[f64]) -> f64 {
+    let denom = octaves.iter().enumerate().fold(0.0, |acc, (x, &amplitude)| acc + amplitude.powi(x as i32));
+    1.0 / denom
+}
+
 impl<T> Fbm<T>
 where
     T: Default + Seedable,
@@ -91,7 +96,7 @@ where
             frequency: Self::DEFAULT_FREQUENCY,
             lacunarity: Self::DEFAULT_LACUNARITY,
             sources: build_sources(seed, &octaves_amplitudes),
-            scale_factor: Self::calc_scale_factor(&octaves_amplitudes),
+            scale_factor: calc_scale_factor(&octaves_amplitudes),
             octaves_amplitudes,
         }
     }
@@ -109,7 +114,7 @@ where
 
         Self {
             sources: build_sources(self.seed, &octaves_amplitudes),
-            scale_factor: Self::calc_scale_factor(&octaves_amplitudes),
+            scale_factor: calc_scale_factor(&octaves_amplitudes),
             octaves_amplitudes,
             ..*self
         }
@@ -130,12 +135,6 @@ where
 
         self.seed = seed;
         self.sources = build_sources(seed, &self.octaves_amplitudes);
-    }
-
-    fn calc_scale_factor(octaves: &[f64]) -> f64 {
-        let denom = octaves.iter().enumerate().fold(0.0, |acc, (x, &amplitude)| acc + amplitude.powi(x as i32));
-
-        1.0 / denom
     }
 }
 
@@ -170,7 +169,7 @@ where
 
         Self {
             sources: build_sources(self.seed, &octaves),
-            scale_factor: Self::calc_scale_factor(&octaves),
+            scale_factor: calc_scale_factor(&octaves),
             octaves_amplitudes: octaves,
             ..self
         }
@@ -196,7 +195,7 @@ where
         };
 
         Self {
-            scale_factor: Self::calc_scale_factor(&octaves_amplitudes),
+            scale_factor: calc_scale_factor(&octaves_amplitudes),
             octaves_amplitudes,
             ..self
         }
@@ -231,11 +230,9 @@ where
     T: NoiseFn<f64, 2>,
 {
     fn get(&self, point: [f64; 2]) -> f64 {
-        let mut point = DVec2::from_array(point);
+        let mut point = DVec2::from_array(point) * self.frequency;
 
         let mut result = 0.0;
-
-        point *= self.frequency;
 
         for (&amplitude, source) in self.octaves_amplitudes.iter().zip(self.sources.iter()) {
             // skip amplitude=0 (or otherwise nonexistent) octaves
@@ -265,11 +262,9 @@ where
     T: NoiseFn<f64, 3>,
 {
     fn get(&self, point: [f64; 3]) -> f64 {
-        let mut point = DVec3::from_array(point);
+        let mut point = DVec3::from_array(point) * self.frequency;
 
         let mut result = 0.0;
-
-        point *= self.frequency;
 
         for (&amplitude, source) in self.octaves_amplitudes.iter().zip(self.sources.iter()) {
             // skip amplitude=0 (or otherwise nonexistent) octaves
@@ -299,11 +294,9 @@ where
     T: NoiseFn<f64, 4>,
 {
     fn get(&self, point: [f64; 4]) -> f64 {
-        let mut point = DVec4::from_array(point);
+        let mut point = DVec4::from_array(point) * self.frequency;
 
         let mut result = 0.0;
-
-        point *= self.frequency;
 
         for (&amplitude, source) in self.octaves_amplitudes.iter().zip(self.sources.iter()) {
             // skip amplitude=0 (or otherwise nonexistent) octaves
