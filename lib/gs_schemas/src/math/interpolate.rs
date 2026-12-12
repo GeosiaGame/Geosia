@@ -1,6 +1,6 @@
 //! Interpolation helper functions.
 
-use std::ops::{Add, Mul, Sub};
+use num_traits::Num;
 
 /// Performs cubic interpolation between two values bound between two other values.
 ///
@@ -15,7 +15,7 @@ use std::ops::{Add, Mul, Sub};
 #[inline]
 pub fn cubic<T>(n: [T; 4], alpha: T) -> T
 where
-    T: Add<Output = T> + Mul<Output = T> + Sub<Output = T> + Copy,
+    T: Num + Copy,
 {
     let p = (n[3] - n[2]) - (n[0] - n[1]);
     let q = (n[0] - n[1]) - p;
@@ -33,7 +33,7 @@ where
 #[inline]
 pub fn bicubic<T>(n: [[T; 4]; 4], alpha: [T; 2]) -> T
 where
-    T: Add<Output = T> + Mul<Output = T> + Sub<Output = T> + Copy,
+    T: Num + Copy,
 {
     let n = {
         let alpha = alpha[0];
@@ -55,7 +55,7 @@ where
 #[inline]
 pub fn tricubic<T>(n: [[[T; 4]; 4]; 4], alpha: [T; 3]) -> T
 where
-    T: Add<Output = T> + Mul<Output = T> + Sub<Output = T> + Copy,
+    T: Num + Copy,
 {
     let n = {
         let alpha = [alpha[0], alpha[1]];
@@ -77,7 +77,7 @@ where
 #[inline]
 pub fn pentacubic<T>(n: [[[[T; 4]; 4]; 4]; 4], alpha: [T; 4]) -> T
 where
-    T: Add<Output = T> + Mul<Output = T> + Sub<Output = T> + Copy,
+    T: Num + Copy,
 {
     let n = {
         let alpha = [alpha[0], alpha[1], alpha[2]];

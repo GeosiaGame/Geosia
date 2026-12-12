@@ -3,25 +3,22 @@ use noise::NoiseFn;
 
 /// Noise function converts a f64-based noise function to a [`T`]-based one.
 #[derive(Clone)]
-pub struct Convert<T, U, Source, Converter, const DIM: usize>
+pub struct Convert<T, U, Source, const DIM: usize>
 where
     Source: NoiseFn<U, DIM>,
-    Converter: Fn(T) -> U,
 {
     /// Outputs a value.
     pub source: Source,
-    converter: Converter,
+    converter: fn(T) -> U,
 
     phantom: PhantomData<T>,
 }
 
-impl<T, U, Source, Converter, const DIM: usize> Convert<T, U, Source, Converter, DIM>
+impl<T, U, Source, const DIM: usize> Convert<T, U, Source, DIM>
 where
     Source: NoiseFn<U, DIM>,
-    Converter: Fn(T) -> U,
 {
-
-    pub fn new(source: Source, converter: Converter) -> Self {
+    pub fn new(source: Source, converter: fn(T) -> U) -> Self {
         Self {
             source,
             converter,
@@ -30,12 +27,11 @@ where
     }
 }
 
-impl<T, U, Source, Converter, const DIM: usize> NoiseFn<T, DIM> for Convert<T, U, Source, Converter, DIM>
+impl<T, U, Source, const DIM: usize> NoiseFn<T, DIM> for Convert<T, U, Source, DIM>
 where
     T: Copy + Default,
     U: Copy + Default,
     Source: NoiseFn<U, DIM>,
-    Converter: Fn(T) -> U,
 {
     fn get(&self, point: [T; DIM]) -> f64 {
         let mut real_point = [U::default(); DIM];

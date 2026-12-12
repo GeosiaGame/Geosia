@@ -91,6 +91,16 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
         }
 
         let vparams: [(SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64), i32); NOISE_TABLE_SIZE] = {
+            let interpolated_cached_noise = Interpolate::<i32, _, DIMS>::new(
+                Cache::new(
+                    Convert::<i32, f64, _, DIMS>::new(
+                        &self.noises.base_terrain_noise,
+                        |v| v as f64,
+                    ),
+                ),
+                [INTERPOLATION_FACTOR; DIMS],
+            );
+
             let mut vparams: [MaybeUninit<(SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64), i32)>; NOISE_TABLE_SIZE] = unsafe { MaybeUninit::uninit().assume_init() };
             for (i, v) in vparams[..].iter_mut().enumerate() {
                 let ix = (i % THREE_CHUNK_DIM_QUARTZ) as i32 - CHUNK_DIM_QUART;
@@ -103,7 +113,13 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
                     &mut triangulation,
                 );
 
-                let h = self.elevation_noise(ipos, chunk_pos.xz(), &self.biome_registry, &blended_biomes, &self.noises);
+                let h = self.elevation_noise(
+                    ipos,
+                    chunk_pos.xz(),
+                    &self.biome_registry,
+                    &blended_biomes,
+                    &interpolated_cached_noise,
+                );
                 v.write((blended_biomes, noise, h));
             }
             unsafe { std::mem::transmute(vparams) }
@@ -210,16 +226,17 @@ impl MultiNoiseGenerator {
             seed,
 
             noises: RealNoises {
-                base_terrain_noise: configure_noise_interpolation(Fbm::<OpenSimplex>::new(seed_int)
-                    .set_octaves(&[-4.0, 1.0, 1.0, 0.0])),
-                elevation_noise: convert_and_cache(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(1347))
-                    .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                temperature_noise: convert_and_cache(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(2349))
-                    .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                moisture_noise: convert_and_cache(Fbm::<OpenSimplex>::new(seed_int.wrapping_shl(3243))
-                    .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                weird_noise: convert_and_cache(Fbm::<Value>::new(seed_int.wrapping_shr(9357))
-                    .set_octaves(&[4.0, 2.0, 0.0, 4.0, -25.0])),
+                base_terrain_noise: Fbm::<OpenSimplex>::new(seed_int)
+                    .set_octaves(&[-4.0, 1.0, 1.0, 0.0]),
+                elevation_noise: Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(1347))
+                    .set_octaves(&[1.0, 2.0, 2.0, 1.0]),
+                temperature_noise: Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(2349))
+                    .set_octaves(&[1.0, 2.0, 2.0, 1.0]),
+                moisture_noise: Fbm::<OpenSimplex>::new(seed_int.wrapping_shl(3243))
+                    .set_octaves(&[1.0, 2.0, 2.0, 1.0]),
+                weird_noise: Fbm::<Value>::new(seed_int.wrapping_shr(9357))
+                    .set_octaves(&[4.0, 2.0, 0.0, 4.0, -25.0]),
+                _marker: std::marker::PhantomData
             },
             point_offset_noise: OpenSimplex::new(seed_int.wrapping_mul(5463)),
         }
@@ -257,12 +274,9 @@ impl MultiNoiseGenerator {
         in_chunk_quart_pos: IVec2,
         chunk_pos: IVec2,
         biome_registry: &BiomeRegistry,
-        blend: &SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>,
-        noises: &RealNoises,
+        blended_biomes: &SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>,
+        base_terrain_noise: &(dyn NoiseFn<i32, DIMS> + Send + Sync),
     ) -> i32 {
-        let base_terrain_noise = noises.base_terrain_noise.clone();
-        let base_terrain_noise: Box<dyn NoiseFn<i32, DIMS> + Send + Sync> = Box::new(base_terrain_noise);
-        let nf = |p: IVec2, b: &BiomeDefinition| ((b.surface_noise)(p, &base_terrain_noise) + 1.0) / 2.0;
         let pos = IVec2::new(
             ((in_chunk_quart_pos.x * QUART_DIM + (chunk_pos.x * CHUNK_DIM)) as f64 / GLOBAL_SCALE_MOD) as i32,
             ((in_chunk_quart_pos.y * QUART_DIM + (chunk_pos.y * CHUNK_DIM)) as f64 / GLOBAL_SCALE_MOD) as i32,
@@ -270,12 +284,9 @@ impl MultiNoiseGenerator {
 
         let mut heights = 0.0;
         let mut weights = 0.0;
-        for entry in blend {
-            if entry.id == self.empty_biome_id {
-                continue;
-            }
+        for entry in blended_biomes {
             let biome = entry.lookup(biome_registry).unwrap();
-            let noise = nf(pos, biome);
+            let noise = ((biome.surface_noise)(pos, base_terrain_noise) + 1.0) / 2.0;
             let strength = entry.weight * biome.blend_influence;
             heights += noise * strength;
             weights += strength;
@@ -366,28 +377,6 @@ impl MultiNoiseGenerator {
 
         (to_blend, (point_elevation, point_temperature, point_moisture))
     }
-}
-
-fn configure_noise_interpolation<Source>(source: Source) -> Cached<Interpolate<f64, Source, DIMS>>
-where
-    Source: NoiseFn<f64, DIMS> + Send + Sync
-{
-    convert_and_cache(
-        Interpolate::new(
-            source,
-            [INTERPOLATION_FACTOR; DIMS]
-        )
-    )
-}
-
-fn convert_and_cache<Source>(source: Source) -> Cached<Source>
-where
-    Source: NoiseFn<f64, DIMS> + Send + Sync
-{
-    Cache::new(Converter::new(
-        source,
-        CONVERTER_FN
-    ))
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, Default, PartialEq, Debug)]
