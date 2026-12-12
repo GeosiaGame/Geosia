@@ -16,7 +16,7 @@ use crate::range::Range;
 use crate::voxel::generator::Context;
 
 /// Amount of dimensions used for world generation. 2 -> no looping; 3 -> looping in 1 horizontal direction; 4 -> looping in both horizontal directions
-pub const DIMS: usize = 2; //4; 
+pub const DIMS: usize = 2; //4;
 
 /// Global scale modification, every other value is multiplied with this.
 pub const GLOBAL_SCALE_MOD: f64 = 64.0;
@@ -115,13 +115,13 @@ impl RegistryObject for BiomeDefinition {
 pub type BiomeRegistry = Registry<BiomeDefinition>;
 
 /// Different noise layers for biome generation.
-pub struct Noises<Base, Elevation, Temperature, Moisture, Weird>
+pub struct Noises<T, Base, Elevation, Temperature, Moisture, Weird>
     where
-        Base: NoiseFn<i32, DIMS> + Send + Sync,
-        Elevation: NoiseFn<i32, DIMS> + Send + Sync,
-        Temperature: NoiseFn<i32, DIMS> + Send + Sync,
-        Moisture: NoiseFn<i32, DIMS> + Send + Sync,
-        Weird: NoiseFn<i32, DIMS> + Send + Sync,
+        Base: NoiseFn<T, DIMS> + Send + Sync,
+        Elevation: NoiseFn<T, DIMS> + Send + Sync,
+        Temperature: NoiseFn<T, DIMS> + Send + Sync,
+        Moisture: NoiseFn<T, DIMS> + Send + Sync,
+        Weird: NoiseFn<T, DIMS> + Send + Sync,
 {
     /// Base noise from which all other noises are derived from
     pub base_terrain_noise: Base,

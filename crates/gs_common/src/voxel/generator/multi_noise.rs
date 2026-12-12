@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::iter::zip;
 use std::mem::MaybeUninit;
-use std::ops::{Add, AddAssign, Deref, Sub, SubAssign};
+use std::ops::{Add, AddAssign, Deref, Div, Sub, SubAssign};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -15,8 +15,8 @@ use hashbrown::HashMap;
 use noise::{NoiseFn, OpenSimplex, Value};
 use serde::{Deserialize, Serialize};
 use smallvec::*;
-use spade::handles::{FixedVertexHandle, VertexHandle};
-use spade::{DelaunayTriangulation, HasPosition, Point2, Triangulation};
+use spade::*;
+use spade::handles::*;
 use tracing::debug;
 
 use gs_schemas::GsExtraData;
@@ -42,12 +42,14 @@ const BIOME_BLEND_RADIUS: f64 = 32.0;
 const BIOME_BLEND_RADIUS2: f64 = BIOME_BLEND_RADIUS * BIOME_BLEND_RADIUS;
 
 const INTERPOLATION_FACTOR: f64 = QUART_DIMD;
+const TRIANGULATION_INTERPOLATION_FLATNESS: f64 = 1.0;
 
 const THREE_CHUNK_DIM_QUARTZ: usize = CHUNK_DIM_QUARTZ * 3;
 /// offset for noise value lists so that they can contain values `-1..1` chunks around the current chunk.
 const NOISE_TABLE_OFFSET: i32 = CHUNK_DIM_QUART * 2;
 /// size of list 3x3 chunk area-sized list offset by [`NOISE_TABLE_OFFSET`] so that no values are negative.
 const NOISE_TABLE_SIZE: usize = (CHUNK_DIM_QUART2 * 9 + NOISE_TABLE_OFFSET) as usize;
+const DELAUNAY_MAP_EPSILON: f64 = 1.0e-5;
 
 const fn table_index(x: i32, z: i32) -> usize {
     assert!(x < NOISE_TABLE_OFFSET && x >= -CHUNK_DIM_QUART);
@@ -57,15 +59,24 @@ const fn table_index(x: i32, z: i32) -> usize {
     x + z * THREE_CHUNK_DIM_QUARTZ
 }
 
-const CONVERTER_FN: fn(i32) -> f64 = |pos: i32| pos as f64;
-type Converter<Source> = Convert<i32, f64, Source, fn(i32) -> f64, DIMS>;
-type TypedNoises = Noises<
-    Converter<Interpolate<f64, Fbm<OpenSimplex>, DIMS>>,
-    Converter<Fbm<OpenSimplex>>,
-    Converter<Fbm<OpenSimplex>>,
-    Converter<Fbm<OpenSimplex>>,
-    Converter<Fbm<Value>>
+// ts stupid btw
+type NoiseInput = f64;
+const CONVERTER_FN: fn(NoiseInput) -> NoiseInput = |pos: NoiseInput| pos as NoiseInput;
+type Converter<Source> = Convert<NoiseInput, NoiseInput, Source, fn(NoiseInput) -> NoiseInput, DIMS>;
+type Cached<Source> = Cache<NoiseInput, Converter<Source>, DIMS>;
+
+type WeirdNoise = Cached<Fbm<Value>>;
+type RealNoises = Noises<
+    NoiseInput,
+    Cached<Interpolate<NoiseInput, Fbm<OpenSimplex>, DIMS>>,
+    Cached<Fbm<OpenSimplex>>,
+    Cached<Fbm<OpenSimplex>>,
+    Cached<Fbm<OpenSimplex>>,
+    WeirdNoise
 >;
+
+type GsDelaunayTriangulation = DelaunayTriangulation<Center, _, _, _, HierarchyHintGenerator<NoiseInput>>;
+type GsVertexHandle<'a> = VertexHandle<'a, Center>;
 
 /// Standard world generator implementation
 pub struct MultiNoiseGenerator {
@@ -75,8 +86,7 @@ pub struct MultiNoiseGenerator {
 
     seed: u64,
 
-    // ts stupid btw
-    noises: TypedNoises,
+    noises: RealNoises,
     point_offset_noise: OpenSimplex,
 
     default_biome_id: RegistryId,
@@ -84,44 +94,22 @@ pub struct MultiNoiseGenerator {
 }
 
 impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
-    fn generate_chunk(&self, position: AbsChunkPos, extra_data: <ED as GsExtraData>::ChunkData) -> Chunk<ED> {
-        let point = AbsBlockPos::from(position);
+    fn generate_chunk(&self, chunk_pos: AbsChunkPos, extra_data: <ED as GsExtraData>::ChunkData) -> Chunk<ED> {
+        let point: DVec2 = AbsBlockPos::from(chunk_pos).xz().as_dvec2();
 
-        let mut centers: Vec<Center> = Vec::new();
-        {
-            let mut center_map: HashMap<IVec2, usize> = HashMap::new();
-            let mut corners: Vec<Corner> = Vec::new();
-            let mut corner_map: HashMap<IVec2, usize> = HashMap::new();
-            let mut edges: Vec<Edge> = Vec::new();
+        // Construct a new triangulation for this zone only.
+        let mut triangulation = GsDelaunayTriangulation::new();
+        for (x, z) in iproduct!(-2.0..=2.0, -2.0..=2.0) {
+            let mut position: DVec2 = point + DVec2::new(x * CHUNK_DIMD, z * CHUNK_DIMD);
+            position *= BIOME_SIZE * (GLOBAL_SCALE_MOD / CHUNK_DIMD);
+            let shift = |position: DVec2| -> f64 {
+                CHUNK_DIMD * 0.75 * <OpenSimplex as NoiseNDTo2D<f64, f64, DIMS>>::get_2d(&self.point_offset_noise, position.to_array())
+            };
+            let position = DVec2::new(position.x + shift(position), position.y + shift(position.perp()));
 
-            // Construct a new triangulation for this zone only.
-            let mut delaunay = DelaunayTriangulation::new();
-            let mut points = Vec::new();
-            for (x, z) in iproduct!(-2.0..=2.0, -2.0..=2.0) {
-                let mut position: DVec2 = DVec2::from(point.xz()) + DVec2::new(x * CHUNK_DIMD, z * CHUNK_DIMD);
-                position *= BIOME_SIZE * (GLOBAL_SCALE_MOD / CHUNK_DIMD);
-                let noise = CHUNK_DIMD
-                    * 0.75
-                    * <OpenSimplex as NoiseNDTo2D<f64, f64, DIMS>>::get_2d(&self.point_offset_noise, position.to_array());
-                let position = IVec2::new((position.x + noise) as i32, (position.y + noise) as i32);
-
-                let point = delaunay
-                    .insert(DelaunayVertex(position))
-                    .unwrap_or_else(|_| panic!("failed to insert point {position:?} into delaunay triangulation"));
-                points.push(point);
-            }
-            for point in points {
-                let center = self.make_center_with_edges_corners(
-                    point,
-                    &delaunay,
-                    &mut centers,
-                    &mut center_map,
-                    &mut corners,
-                    &mut corner_map,
-                    &mut edges,
-                );
-                self.assign_biome(center, &mut centers);
-            }
+            let vertex = triangulation.insert(position.into())
+                .unwrap_or_else(|err| panic!("failed to insert point {position:?} into delaunay triangulation. Cause: {err}"));
+            self.assign_biome(triangulation.vertex_data_mut(vertex), position);
         }
 
         let vparams: [(SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64), i32); NOISE_TABLE_SIZE] = {
@@ -129,19 +117,15 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
             for (i, v) in vparams[..].iter_mut().enumerate() {
                 let ix = (i % THREE_CHUNK_DIM_QUARTZ) as i32 - CHUNK_DIM_QUART;
                 let iz = ((i / THREE_CHUNK_DIM_QUARTZ) % THREE_CHUNK_DIM_QUARTZ) as i32 - CHUNK_DIM_QUART;
-                let (biomes, noise) = self.find_biomes_at_point(
-                    IVec2::new(ix + point.x, iz + point.z),
-                    &centers,
+                let ipos = IVec2::new(ix, iz);
+
+                let (blended_biomes, noise) = self.find_biomes_at_point(
+                    ipos.as_dvec2().add(point).into(),
+                    &mut triangulation,
                 );
 
-                let h = self.elevation_noise(
-                    IVec2::new(ix, iz),
-                    IVec2::new(position.x, position.z),
-                    &self.biome_registry,
-                    &biomes,
-                    &self.noises,
-                );
-                v.write((biomes, noise, h));
+                let h = self.elevation_noise(ipos, chunk_pos.xz(), &self.biome_registry, &blended_biomes, &self.noises);
+                v.write((blended_biomes, noise, h));
             }
             unsafe { std::mem::transmute(vparams) }
         };
@@ -162,12 +146,12 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
                 let w = b.weight * e.block_influence;
                 biomes.push((e, w));
             }
-            // sort by block influence, then registry id if influence is same
-            biomes.sort_by(|(_, a_weight), (_, b_weight)| a_weight.partial_cmp(b_weight).unwrap_or(Ordering::Equal));
+            // sort by descending block influence (largest first)
+            biomes.sort_by(|(_, w1), (_, w2)| w2.total_cmp(w1));
 
             for (ox, oy, oz) in iproduct!(0..QUART_DIM, 0..QUART_DIM, 0..QUART_DIM) {
                 let b_pos = InChunkPos::try_new(quart_x * QUART_DIM + ox, quart_y * QUART_DIM + oy, quart_z * QUART_DIM + oz).unwrap();
-                let g_pos = position.block_pos(b_pos);
+                let g_pos = chunk_pos.block_pos(b_pos);
 
                 let shift = RelBlockPos::new(
                     <OpenSimplex as NoiseNDTo2D<i32, f64, DIMS>>::get_2d(&self.point_offset_noise, [g_pos.x, g_pos.z]) as i32,
@@ -201,7 +185,7 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
 
             for (ox, iy, oz) in iproduct!(0..QUART_DIM, -CHUNK_DIM..(CHUNK_DIM * 2), 0..QUART_DIM) {
                 let b_pos = RelBlockPos::new(ix * QUART_DIM + ox, iy, iz * QUART_DIM + oz);
-                let g_pos = AbsBlockPos::from(position) + b_pos;
+                let g_pos = AbsBlockPos::from(chunk_pos) + b_pos;
 
                 let shift = RelBlockPos::new(
                     <OpenSimplex as NoiseNDTo2D<i32, f64, DIMS>>::get_2d(&self.point_offset_noise, [-g_pos.x, g_pos.z]) as i32,
@@ -213,7 +197,7 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
                 Self::place_decorators(
                     &mut chunk.blocks,
                     blend,
-                    position,
+                    chunk_pos,
                     b_pos,
                     &self.decorator_registry,
                     &self.block_registry,
@@ -257,16 +241,16 @@ impl MultiNoiseGenerator {
 
             seed,
 
-            noises: TypedNoises {
+            noises: RealNoises {
                 base_terrain_noise: configure_noise_interpolation(Fbm::<OpenSimplex>::new(seed_int)
                     .set_octaves(&[-4.0, 1.0, 1.0, 0.0])),
-                elevation_noise: convert_noise_pos_to_i32(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(1347))
+                elevation_noise: convert_and_cache(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(1347))
                     .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                temperature_noise: convert_noise_pos_to_i32(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(2349))
+                temperature_noise: convert_and_cache(Fbm::<OpenSimplex>::new(seed_int.wrapping_pow(2349))
                     .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                moisture_noise: convert_noise_pos_to_i32(Fbm::<OpenSimplex>::new(seed_int.wrapping_shl(3243))
+                moisture_noise: convert_and_cache(Fbm::<OpenSimplex>::new(seed_int.wrapping_shl(3243))
                     .set_octaves(&[1.0, 2.0, 2.0, 1.0])),
-                weird_noise: convert_noise_pos_to_i32(Fbm::<Value>::new(seed_int.wrapping_shr(9357))
+                weird_noise: convert_and_cache(Fbm::<Value>::new(seed_int.wrapping_shr(9357))
                     .set_octaves(&[4.0, 2.0, 0.0, 4.0, -25.0])),
             },
             point_offset_noise: OpenSimplex::new(seed_int.wrapping_mul(5463)),
@@ -286,7 +270,7 @@ impl MultiNoiseGenerator {
 
         height: i32,
         elevation: f64, temperature: f64, moisture: f64,
-        weird_noise: &'a Converter<Fbm<Value>>,
+        weird_noise: &'a WeirdNoise,
     ) {
         let weird_noise: Box<dyn NoiseFn<i32, DIMS> + Send + Sync> = Box::new(weird_noise.clone());
         for (_, _, decorator) in decorator_registry.iter() {
@@ -306,7 +290,7 @@ impl MultiNoiseGenerator {
         chunk_pos: IVec2,
         biome_registry: &BiomeRegistry,
         blend: &SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>,
-        noises: &TypedNoises,
+        noises: &RealNoises,
     ) -> i32 {
         let base_terrain_noise = noises.base_terrain_noise.clone();
         let base_terrain_noise: Box<dyn NoiseFn<i32, DIMS> + Send + Sync> = Box::new(base_terrain_noise);
@@ -331,166 +315,10 @@ impl MultiNoiseGenerator {
         (heights / weights) as i32
     }
 
-    fn make_center(point: IVec2, centers: &mut Vec<Center>, center_map: &mut HashMap<IVec2, usize>, noises: &TypedNoises) -> usize {
-        *center_map.entry(point).or_insert_with(|| {
-            let mut center = Center::new(point);
-            let index = centers.len();
-            center.noise = Self::make_noise(noises, center.point);
-            centers.push(center);
-            index
-        })
-    }
+    fn assign_biome(&self, center: &mut Center, pos: DVec2) {
+        center.init_noise(pos, &self.noises);
 
-    fn make_corner(point: IVec2, corners: &mut Vec<Corner>, corner_map: &mut HashMap<IVec2, usize>) -> usize {
-        *corner_map.entry(point).or_insert_with(|| {
-            let index = corners.len();
-            corners.push(Corner::new(point));
-            index
-        })
-    }
-
-    fn bind_centers_and_corners_for_edge(edge: &Edge, edge_index: usize, centers: &mut [Center], corners: &mut [Corner]) {
-        fn add_if_empty(v: &mut Vec<usize>, x: usize) {
-            if !v.contains(&x) {
-                v.push(x);
-            }
-        }
-        fn fill_triangulation_vertex_fields(
-            edge_index: usize,
-            // adjacent edge indices
-            borders_protrudes: &mut Vec<usize>,
-            // Adjacent center indices
-            neighbors_adjacent: &mut Vec<usize>,
-            // adjacent corner indices
-            corners_touches: &mut Vec<usize>,
-            // Index of the vertex opposite to this one
-            opposite: usize,
-            // Index of Voronoi vertex 0 (if this is a delaunay vertex) or Delaunay vertex 0 if this is a Voronoi vertex
-            v0_d0: usize,
-            // Same as above, but for vertex 1
-            v1_d1: usize,
-        ) {
-            // Centers point to Delaunay edges
-            // Corners point to Voronoi edges
-            borders_protrudes.push(edge_index);
-            // Centers point to centers (Delaunay edges)
-            // Corners point to corners (Voronoi edges)
-            add_if_empty(neighbors_adjacent, opposite);
-            // Centers point to corners (Voronoi edges)
-            // Corners point to centers (Delaunay edges)
-            add_if_empty(corners_touches, v0_d0);
-            add_if_empty(corners_touches, v1_d1);
-        }
-
-        // Centers point to Delaunay edges
-        let d0 = &mut centers[edge.d0];
-        fill_triangulation_vertex_fields(
-            edge_index,
-            &mut d0.borders, &mut d0.neighbors, &mut d0.corners,
-            edge.d1, edge.v0, edge.v1
-        );
-        let d1 = &mut centers[edge.d1];
-        fill_triangulation_vertex_fields(
-            edge_index,
-            &mut d1.borders, &mut d1.neighbors, &mut d1.corners,
-            edge.d0, edge.v0, edge.v1
-        );
-
-        // Corners point to Voronoi edges
-        let v0 = &mut corners[edge.v0];
-        fill_triangulation_vertex_fields(
-            edge_index,
-            &mut v0.protrudes, &mut v0.adjacent, &mut v0.touches,
-            edge.v1, edge.d0, edge.d1
-        );
-        let v1 = &mut corners[edge.v1];
-        fill_triangulation_vertex_fields(
-            edge_index,
-            &mut v1.protrudes, &mut v1.adjacent, &mut v1.touches,
-            edge.v0, edge.d0, edge.d1
-        );
-    }
-
-    fn make_center_with_edges_corners(
-        &self,
-        handle: FixedVertexHandle,
-        delaunay: &DelaunayTriangulation<DelaunayVertex>,
-        centers: &mut Vec<Center>,
-        center_map: &mut HashMap<IVec2, usize>,
-        corners: &mut Vec<Corner>,
-        corner_map: &mut HashMap<IVec2, usize>,
-        edges: &mut Vec<Edge>,
-    ) -> usize {
-
-        let point = delaunay.vertex(handle);
-        let map_edges = Self::make_edges(&point);
-
-        for (PointEdge(delaunay_start, delaunay_end), PointEdge(voronoi_start, voronoi_end)) in map_edges {
-
-            // Delaunay edges point to centers
-            let d0 = Self::make_center(delaunay_start, centers, center_map, &self.noises);
-            let d1 = Self::make_center(delaunay_end, centers, center_map, &self.noises);
-            // Voronoi edges point to corners
-            let v0 = Self::make_corner(voronoi_start, corners, corner_map);
-            let v1 = Self::make_corner(voronoi_end, corners, corner_map);
-
-            let edge = Edge { d0, d1, v0, v1 };
-
-            let index = edges.len();
-            Self::bind_centers_and_corners_for_edge(&edge, index, centers, corners);
-            edges.push(edge);
-        }
-
-        let point: IVec2 = spade_point_to_vector(point.position());
-        Self::make_center(point, centers, center_map, &self.noises)
-    }
-
-    /// returns: \[(delaunay edges, voronoi edges)\]
-    fn make_edges(vertex: &VertexHandle<DelaunayVertex>) -> impl Iterator<Item = (PointEdge, PointEdge)> {
-        let mut list_of_delaunay_edges = Vec::new();
-        // iterate in clockwise order
-        for edge in vertex.out_edges().rev() {
-            let v1 = **edge.from().data();
-            let v2 = **edge.to().data();
-            list_of_delaunay_edges.push(PointEdge(v1, v2));
-        }
-
-        let mut list_of_voronoi_edges = Vec::new();
-        // iterate in clockwise order
-        for edge in vertex.as_voronoi_face().adjacent_edges() {
-            if let (Some(from), Some(to)) = (edge.from().position(), edge.to().position()) {
-                list_of_voronoi_edges.push(Some(PointEdge(spade_point_to_vector(from), spade_point_to_vector(to))));
-            } else {
-                list_of_voronoi_edges.push(None);
-            }
-        }
-
-        zip(list_of_delaunay_edges, list_of_voronoi_edges)
-            .filter_map(|(delaunay, voronoi)| {
-                if let Some(voronoi) = voronoi {
-                    Some((delaunay, voronoi))
-                } else {
-                    None
-                }
-            })
-    }
-
-    fn make_noise(noises: &TypedNoises, point: IVec2) -> NoiseValues {
-        let point = [point.x / GLOBAL_SCALE_MOD as i32, point.y / GLOBAL_SCALE_MOD as i32];
-        let elevation = (noises.elevation_noise).get_2d(point);
-        let temperature = (noises.temperature_noise).get_2d(point);
-        let moisture = (noises.moisture_noise).get_2d(point);
-
-        NoiseValues {
-            elevation,
-            temperature,
-            moisture,
-        }
-    }
-
-    fn assign_biome(&self, center: usize, centers: &mut [Center]) {
         // go over all centers and assign biomes to them based on noise & other parameters.
-        let center = &mut centers[center];
         if center.biome.is_some() {
             return;
         }
@@ -530,76 +358,35 @@ impl MultiNoiseGenerator {
 
         if center.biome.is_none() {
             // could not find a biome
-            debug!("found no biome for point {:?}, noise values: {:?}", center.point, center.noise);
+            debug!("found no biome for point {:?}, noise values: {:?}", pos, center.noise);
         }
     }
 
     fn find_biomes_at_point(
         self,
-        point: IVec2,
-        centers: &[Center],
+        point: Point2<f64>,
+        triangulation: &mut GsDelaunayTriangulation,
     ) -> (SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64)) {
-        let distance_ordering = |a: &Center, b: &Center| -> Ordering {
-            let dist_a = point.distance_squared(a.point);
-            let dist_b = point.distance_squared(b.point);
-            if dist_a < dist_b {
-                Ordering::Less
-            } else if dist_a > dist_b {
-                Ordering::Greater
-            } else {
-                Ordering::Equal
-            }
-        };
-        fn fade(t: f64) -> f64 {
-            t * t * (3.0 - 2.0 * t)
-        }
+        let interpolator = triangulation.natural_neighbor();
+        let gradients = interpolator.estimate_gradients(|v| v.data().weight);
 
-        let mut sorted = centers.to_vec();
-        sorted.sort_by(distance_ordering);
-
-        let closest = &sorted[0];
-        let closest_distance = closest.point.distance_squared(point);
-
-        let mut nearby = Vec::new();
-        for center in sorted {
-            if center.point.distance_squared(point) <= (4.0 * BIOME_BLEND_RADIUS2) as i32 + closest_distance {
-                nearby.push(Rc::new(RefCell::new((center, 1.0))));
-            }
-        }
-
-        for (first_node, second_node) in nearby.clone().into_iter().tuple_combinations() {
-            let mut first_node = first_node.borrow_mut();
-            let mut second_node = second_node.borrow_mut();
-
-            let first = first_node.0.point;
-            let second = second_node.0.point;
-
-            let distance_from_midpoint =
-                (point - (first + second) / 2).dot(second - first) / (second - first).length_squared();
-            let weight = fade((distance_from_midpoint as f64 / BIOME_BLEND_RADIUS2).clamp(-1.0, 1.0) * 0.5 + 0.5);
-
-            first_node.1 *= 1.0 - weight;
-            second_node.1 *= weight;
-        }
+        let point_elevation = interpolator.interpolate_gradient(|v| v.data().noise.elevation, &gradients, TRIANGULATION_INTERPOLATION_FLATNESS, point).unwrap_or(0.0);
+        let point_temperature = interpolator.interpolate_gradient(|v| v.data().noise.temperature, &gradients, TRIANGULATION_INTERPOLATION_FLATNESS, point).unwrap_or(0.0);
+        let point_moisture = interpolator.interpolate_gradient(|v| v.data().noise.moisture, &gradients, TRIANGULATION_INTERPOLATION_FLATNESS, point).unwrap_or(0.0);
 
         let mut to_blend = SmallVec::<[BiomeEntry; EXPECTED_BIOME_COUNT]>::new();
-        let mut point_elevation = 0.0;
-        let mut point_temperature = 0.0;
-        let mut point_moisture = 0.0;
+        let mut weights: Vec<(FixedVertexHandle, f64)> = Vec::new();
+        interpolator.get_weights(point, &mut weights);
 
-        for node in nearby {
-            let node = node.borrow();
-            let &(ref center, weight) = node.deref();
-            let Center { noise, biome, .. } = *center;
-
-            if let Some(biome) = biome {
-                if biome != self.empty_biome_id {
+        if weights.is_empty() {
+            return (to_blend, (0.0, 0.0, 0.0));
+        }
+        for (node, weight) in weights {
+            let node = triangulation.vertex(node);
+            if let Some(biome) = *node.data().biome {
+                if biome == self.empty_biome_id {
                     continue;
                 }
-
-                point_elevation += noise.elevation * weight;
-                point_temperature += noise.temperature * weight;
-                point_moisture += noise.moisture * weight;
 
                 if let Some(blend) = to_blend.iter_mut().find(|&e| e.id == biome) {
                     blend.weight += weight;
@@ -611,34 +398,17 @@ impl MultiNoiseGenerator {
                 }
             }
         }
-/*
-        let mut to_blend = to_blend.as_array().map(|&s| s).unwrap_or_else(move || {
-            let mut val: [MaybeUninit<BiomeEntry>; EXPECTED_BIOME_COUNT] = [MaybeUninit::uninit(); EXPECTED_BIOME_COUNT];
-            for (v, &o) in val[..to_blend.len()].iter_mut().zip(&to_blend) {
-                v.write(o);
-            }
-            if to_blend.len() < EXPECTED_BIOME_COUNT {
-                let default_biome_entry = BiomeEntry::new(self.empty_biome_id);
-                for v in val[to_blend.len()..EXPECTED_BIOME_COUNT].iter_mut() {
-                    v.write(default_biome_entry);
-                }
-            }
-            unsafe { std::mem::transmute(val) }
-        });
-*/
-        let to_blend = to_blend.into_iter()
-            .sorted_by(|e1, e2| e2.weight.total_cmp(&e1.weight))
-            .collect();
+        to_blend.sort_by(|&e1, &e2| e2.weight.total_cmp(&e1.weight));
 
         (to_blend, (point_elevation, point_temperature, point_moisture))
     }
 }
 
-fn configure_noise_interpolation<Source>(source: Source) -> Converter<Interpolate<f64, Source, DIMS>>
+fn configure_noise_interpolation<Source>(source: Source) -> Cached<Interpolate<f64, Source, DIMS>>
 where
     Source: NoiseFn<f64, DIMS> + Send + Sync
 {
-    convert_noise_pos_to_i32(
+    convert_and_cache(
         Interpolate::new(
             source,
             [INTERPOLATION_FACTOR; DIMS]
@@ -646,18 +416,14 @@ where
     )
 }
 
-fn convert_noise_pos_to_i32<Source>(source: Source) -> Converter<Source>
+fn convert_and_cache<Source>(source: Source) -> Cached<Source>
 where
     Source: NoiseFn<f64, DIMS> + Send + Sync
 {
-    Converter::new(
+    Cache::new(Converter::new(
         source,
         CONVERTER_FN
-    )
-}
-
-fn spade_point_to_vector(point: Point2<f64>) -> IVec2 {
-    IVec2::new(point.x as i32, point.y as i32)
+    ))
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, Default, PartialEq, Debug)]
@@ -670,43 +436,56 @@ struct NoiseValues {
 /// Center of a voronoi cell, corner of a delaunay triangle
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Center {
-    /// Center of the cell
-    pub point: IVec2,
+    /// Center of the cell, e.g. the delaunay vertex position.
+    pub point: DVec2,
     noise: NoiseValues,
     biome: Option<RegistryId>,
+    weight: f64,
 
     water: bool,
     ocean: bool,
     coast: bool,
-
-    /// Adjacent center indices
-    neighbors: Vec<usize>,
-    /// adjacent edge indices
-    borders: Vec<usize>,
-    /// adjacent corner indices
-    corners: Vec<usize>,
 }
 
-impl Center {
-    fn new(point: IVec2) -> Center {
+impl Default for Center {
+    fn default() -> Center {
         Self {
             point,
             noise: NoiseValues::default(),
             biome: None,
+            weight: 0.0,
 
             water: false,
             ocean: false,
             coast: false,
-
-            neighbors: Vec::new(),
-            borders: Vec::new(),
-            corners: Vec::new(),
         }
     }
 }
 
+impl Center {
+    fn init_noise(&mut self, pos: DVec2, noises: &RealNoises) {
+        let pos = pos.div(GLOBAL_SCALE_MOD);
+        let elevation = noises.elevation_noise.get_2d(pos);
+        let temperature = noises.temperature_noise.get_2d(pos);
+        let moisture = noises.moisture_noise.get_2d(pos);
+
+        self.noise = NoiseValues {
+            elevation,
+            temperature,
+            moisture,
+        };
+    }
+}
+
+impl HasPosition for Center {
+    type Scalar = f64;
+    fn position(&self) -> Point2<Self::Scalar> {
+        Point2::new(self.point.x, self.point.y)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-struct PointEdge(IVec2, IVec2);
+struct PointEdge(DVec2, DVec2);
 
 /// Edge of a voronoi cell & delaunay triangle
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -725,7 +504,7 @@ pub struct Edge {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Corner {
     /// Location of the corner
-    pub point: IVec2,
+    pub point: DVec2,
 
     /// Adjacent center indices
     touches: Vec<usize>,
@@ -736,7 +515,7 @@ pub struct Corner {
 }
 
 impl Corner {
-    fn new(position: IVec2) -> Corner {
+    fn new(position: DVec2) -> Corner {
         Self {
             point: position,
 
@@ -744,74 +523,5 @@ impl Corner {
             protrudes: Vec::new(),
             adjacent: Vec::new(),
         }
-    }
-}
-
-#[derive(Copy, Clone, PartialEq, Debug, Serialize, Deserialize)]
-struct DelaunayVertex(IVec2);
-
-impl DelaunayVertex {
-    fn new(x: i32, y: i32) -> DelaunayVertex {
-        DelaunayVertex(IVec2::new(x, y))
-    }
-}
-
-impl Add<DelaunayVertex> for DelaunayVertex {
-    type Output = Self;
-    #[inline]
-    fn add(self, rhs: Self) -> Self {
-        DelaunayVertex(self.0.add(rhs.0))
-    }
-}
-impl AddAssign<DelaunayVertex> for DelaunayVertex {
-    #[inline]
-    fn add_assign(&mut self, rhs: Self) {
-        self.0.add_assign(rhs.0);
-    }
-}
-impl Sub<DelaunayVertex> for DelaunayVertex {
-    type Output = Self;
-    #[inline]
-    fn sub(self, rhs: Self) -> Self {
-        DelaunayVertex(self.0.sub(rhs.0))
-    }
-}
-impl SubAssign<DelaunayVertex> for DelaunayVertex {
-    #[inline]
-    fn sub_assign(&mut self, rhs: Self) {
-        self.0.sub_assign(rhs.0);
-    }
-}
-impl Deref for DelaunayVertex {
-    type Target = IVec2;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-impl HasPosition for DelaunayVertex {
-    type Scalar = f64;
-    fn position(&self) -> Point2<Self::Scalar> {
-        Point2::new(self.x as f64, self.y as f64)
-    }
-}
-impl From<IVec2> for DelaunayVertex {
-    fn from(value: IVec2) -> Self {
-        DelaunayVertex(value)
-    }
-}
-impl From<Point2<i32>> for DelaunayVertex {
-    fn from(value: Point2<i32>) -> Self {
-        DelaunayVertex::new(value.x, value.y)
-    }
-}
-impl From<DelaunayVertex> for Point2<i32> {
-    fn from(value: DelaunayVertex) -> Self {
-        Point2::new(value.x, value.y)
-    }
-}
-impl From<DelaunayVertex> for IVec2 {
-    fn from(value: DelaunayVertex) -> Self {
-        value.0
     }
 }
