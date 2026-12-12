@@ -37,14 +37,17 @@ where
     Source: NoiseFn<T, 1>,
 {
     fn get(&self, point: [T; 1]) -> f64 {
-        let mut n1 = [0.0_f64; 4];
-        for x in 0..4 {
-            let x_o = T::from((x as f64 - 2.0) * self.cell_sizes[0]);
-            n1[x] = self.source.get([point[0] + x_o]);
-        }
+        let source_values = {
+            let mut source_values = [0.0_f64; 4];
+            for x in 0..4 {
+                let x_o = T::from((x as f64 - 2.0) * self.cell_sizes[0]);
+                source_values[x] = self.source.get([point[0] + x_o]);
+            }
+            source_values
+        };
 
         // Now perform the cubic interpolation and return.
-        interpolate::cubic(n1, point[0].into())
+        interpolate::cubic(source_values, T::into(point[0]))
     }
 }
 
@@ -54,20 +57,20 @@ where
     Source: NoiseFn<T, 2>,
 {
     fn get(&self, point: [T; 2]) -> f64 {
-        let mut n1 = [0.0_f64; 4];
-        for x in 0..4 {
-            let x_o = T::from((x as f64 - 2.0) * self.cell_sizes[0]);
-
-            let mut n2 = [0.0_f64; 4];
-            for y in 0..4 {
-                let y_o = T::from((y as f64 - 2.0) * self.cell_sizes[1]);
-                n2[y] = self.source.get([point[0] + x_o, point[1] + y_o]);
+        let source_values = {
+            let mut source_values = [[0.0_f64; 4]; 4];
+            for x in 0..4 {
+                let x_o = T::from((x as f64 - 2.0) * self.cell_sizes[0]);
+                for y in 0..4 {
+                    let y_o = T::from((y as f64 - 2.0) * self.cell_sizes[1]);
+                    source_values[x][y] = self.source.get([point[0] + x_o, point[1] + y_o]);
+                }
             }
-            n1[x] = interpolate::cubic(n2, point[0].into());
-        }
+            source_values
+        };
 
         // Now perform the cubic interpolation and return.
-        interpolate::cubic(n1, point[1].into())
+        interpolate::bicubic(source_values, convert_to_f64(point))
     }
 }
 
@@ -77,26 +80,23 @@ where
     Source: NoiseFn<T, 3>,
 {
     fn get(&self, point: [T; 3]) -> f64 {
-        let mut n1 = [0.0_f64; 4];
-        for x in 0..4 {
-            let x_o = T::from((x as f64 - 2.0) * self.cell_sizes[0]);
-
-            let mut n2 = [0.0_f64; 4];
-            for y in 0..4 {
-                let y_o = T::from((y as f64 - 2.0) * self.cell_sizes[1]);
-
-                let mut n3 = [0.0_f64; 4];
-                for z in 0..4 {
-                    let z_o = T::from((z as f64 - 2.0) * self.cell_sizes[2]);
-                    n3[z] = self.source.get([point[0] + x_o, point[1] + y_o, point[2] + z_o]);
+        let source_values = {
+            let mut source_values = [[[0.0_f64; 4]; 4]; 4];
+            for x in 0..4 {
+                let x_o = T::from((x as f64 - 2.0) * self.cell_sizes[0]);
+                for y in 0..4 {
+                    let y_o = T::from((y as f64 - 2.0) * self.cell_sizes[1]);
+                    for z in 0..4 {
+                        let z_o = T::from((z as f64 - 2.0) * self.cell_sizes[2]);
+                        source_values[x][y][z] = self.source.get([point[0] + x_o, point[1] + y_o, point[2] + z_o]);
+                    }
                 }
-                n2[y] = interpolate::cubic(n3, point[0].into());
             }
-            n1[x] = interpolate::cubic(n2, point[1].into());
-        }
+            source_values
+        };
 
         // Now perform the cubic interpolation and return.
-        interpolate::cubic(n1, point[2].into())
+        interpolate::tricubic(source_values, convert_to_f64(point))
     }
 }
 
@@ -106,31 +106,36 @@ where
     Source: NoiseFn<T, 4>,
 {
     fn get(&self, point: [T; 4]) -> f64 {
-        let mut n1 = [0.0_f64; 4];
-        for x in 0..4 {
-            let x_o = T::from((x as f64 - 2.0) * self.cell_sizes[0]);
-
-            let mut n2 = [0.0_f64; 4];
-            for y in 0..4 {
-                let y_o = T::from((y as f64 - 2.0) * self.cell_sizes[1]);
-
-                let mut n3 = [0.0_f64; 4];
-                for z in 0..4 {
-                    let z_o = T::from((z as f64 - 2.0) * self.cell_sizes[2]);
-
-                    let mut n4 = [0.0_f64; 4];
-                    for w in 0..4 {
-                        let w_o = T::from((w as f64 - 2.0) * self.cell_sizes[3]);
-                        n4[w] = self.source.get([point[0] + x_o, point[1] + y_o, point[2] + z_o, point[3] + w_o]);
+        let source_values = {
+            let mut source_values = [[[[0.0_f64; 4]; 4]; 4]; 4];
+            for x in 0..4 {
+                let x_o = T::from((x as f64 - 2.0) * self.cell_sizes[0]);
+                for y in 0..4 {
+                    let y_o = T::from((y as f64 - 2.0) * self.cell_sizes[1]);
+                    for z in 0..4 {
+                        let z_o = T::from((z as f64 - 2.0) * self.cell_sizes[2]);
+                        for w in 0..4 {
+                            let w_o = T::from((w as f64 - 2.0) * self.cell_sizes[3]);
+                            source_values[x][y][z][w] = self.source.get([point[0] + x_o, point[1] + y_o, point[2] + z_o, point[3] + w_o]);
+                        }
                     }
-                    n3[z] = interpolate::cubic(n4, point[0].into());
                 }
-                n2[y] = interpolate::cubic(n3, point[1].into());
             }
-            n1[x] = interpolate::cubic(n2, point[2].into());
-        }
+            source_values
+        };
 
         // Now perform the cubic interpolation and return.
-        interpolate::cubic(n1, point[3].into())
+        interpolate::pentacubic(source_values, convert_to_f64(point))
     }
+}
+
+fn convert_to_f64<T, const N: usize>(array: [T; N]) -> [f64; N]
+where
+    T: Into<f64> + Copy,
+{
+    let mut result = [0.0; N];
+    for i in 0..N {
+        result[i] = T::into(array[i]);
+    }
+    result
 }

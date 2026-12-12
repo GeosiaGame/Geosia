@@ -44,7 +44,7 @@ pub const BIOME_SIZE: f64 = 1.0;
 const BIOME_BLEND_RADIUS: f64 = 32.0;
 const BIOME_BLEND_RADIUS2: f64 = BIOME_BLEND_RADIUS * BIOME_BLEND_RADIUS;
 
-const INTERPOLATION_FACTOR: f64 = CHUNK_DIM_QUARTD;
+const INTERPOLATION_FACTOR: f64 = QUART_DIMD;
 
 const THREE_CHUNK_DIM_QUARTZ: usize = CHUNK_DIM_QUARTZ * 3;
 /// offset for noise value lists so that they can contain values `-1..1` chunks around the current chunk.
@@ -621,8 +621,7 @@ where
     convert_noise_pos_to_i32(
         Interpolate::new(
             source,
-            // every other index should be 1.0 (2nd, 4th, ...) and the others should be INTERPOLATION_FACTOR
-            [INTERPOLATION_FACTOR, 1.0]
+            [INTERPOLATION_FACTOR; DIMS]
         )
     )
 }
