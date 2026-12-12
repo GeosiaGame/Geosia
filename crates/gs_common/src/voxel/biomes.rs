@@ -3,13 +3,13 @@
 
 use bevy::color::Srgba;
 
+use crate::range::range;
+use crate::voxel::generator::Context;
 use gs_schemas::coordinates::AbsBlockPos;
-use gs_schemas::range::range;
 use gs_schemas::registry::RegistryName;
-use gs_schemas::voxel::biome::*;
-use gs_schemas::voxel::generation::Context;
 use gs_schemas::voxel::voxeltypes::{BlockEntry, BlockRegistry};
 
+use crate::voxel::biome::*;
 use crate::voxel::generator::noises::*;
 
 use super::blocks::{
@@ -31,11 +31,31 @@ pub const RIVER_BIOME_NAME: RegistryName = RegistryName::gs_const("river");
 /// Registry name for lake.
 pub const LAKE_BIOME_NAME: RegistryName = RegistryName::gs_const("lake");
 
-pub(crate) const NOISE_DIMS: usize = 2; //4;
-
 /// Installs the base set of biomes into the given block registry.
 pub fn setup_basic_biomes(biome_registry: &mut BiomeRegistry) {
     biome_registry.push_object(VOID_BIOME.clone()).unwrap();
+
+    fn basic_block_picker(pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry) -> Option<BlockEntry> {
+        let (i_grass, _) = block_registry.lookup_name_to_object(GRASS_BLOCK_NAME.as_ref()).unwrap();
+        let (i_dirt, _) = block_registry.lookup_name_to_object(DIRT_BLOCK_NAME.as_ref()).unwrap();
+        let (i_stone, _) = block_registry.lookup_name_to_object(STONE_BLOCK_NAME.as_ref()).unwrap();
+        let (i_snow_grass, _) = block_registry
+            .lookup_name_to_object(SNOWY_GRASS_BLOCK_NAME.as_ref())
+            .unwrap();
+
+        if context.ground_y == pos.y {
+            return if pos.y >= 80 {
+                Some(BlockEntry::new(i_snow_grass, 0))
+            } else {
+                Some(BlockEntry::new(i_grass, 0))
+            };
+        } else if pos.y <= context.ground_y && pos.y > context.ground_y - 5 {
+            return Some(BlockEntry::new(i_dirt, 0));
+        } else if context.ground_y > pos.y {
+            return Some(BlockEntry::new(i_stone, 0));
+        }
+        None
+    }
 
     biome_registry
         .push_object(BiomeDefinition {
@@ -44,27 +64,7 @@ pub fn setup_basic_biomes(biome_registry: &mut BiomeRegistry) {
             elevation: range(-0.3..0.1),
             temperature: range(..),
             moisture: range(..),
-            rule_source: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
-                let (i_grass, _) = block_registry.lookup_name_to_object(GRASS_BLOCK_NAME.as_ref()).unwrap();
-                let (i_dirt, _) = block_registry.lookup_name_to_object(DIRT_BLOCK_NAME.as_ref()).unwrap();
-                let (i_stone, _) = block_registry.lookup_name_to_object(STONE_BLOCK_NAME.as_ref()).unwrap();
-                let (i_snow_grass, _) = block_registry
-                    .lookup_name_to_object(SNOWY_GRASS_BLOCK_NAME.as_ref())
-                    .unwrap();
-
-                if context.ground_y == pos.y {
-                    return if pos.y >= 80 {
-                        Some(BlockEntry::new(i_snow_grass, 0))
-                    } else {
-                        Some(BlockEntry::new(i_grass, 0))
-                    };
-                } else if pos.y <= context.ground_y && pos.y > context.ground_y - 5 {
-                    return Some(BlockEntry::new(i_dirt, 0));
-                } else if context.ground_y > pos.y {
-                    return Some(BlockEntry::new(i_stone, 0));
-                }
-                None
-            },
+            block_picker: basic_block_picker,
             surface_noise: |point, noise| {
                 let new_point = point * 3 / 2;
 
@@ -87,27 +87,7 @@ pub fn setup_basic_biomes(biome_registry: &mut BiomeRegistry) {
             elevation: range(0.1..0.7),
             temperature: range(..),
             moisture: range(..),
-            rule_source: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
-                let (i_grass, _) = block_registry.lookup_name_to_object(GRASS_BLOCK_NAME.as_ref()).unwrap();
-                let (i_dirt, _) = block_registry.lookup_name_to_object(DIRT_BLOCK_NAME.as_ref()).unwrap();
-                let (i_stone, _) = block_registry.lookup_name_to_object(STONE_BLOCK_NAME.as_ref()).unwrap();
-                let (i_snow_grass, _) = block_registry
-                    .lookup_name_to_object(SNOWY_GRASS_BLOCK_NAME.as_ref())
-                    .unwrap();
-
-                if context.ground_y == pos.y {
-                    return if pos.y >= 80 {
-                        Some(BlockEntry::new(i_snow_grass, 0))
-                    } else {
-                        Some(BlockEntry::new(i_grass, 0))
-                    };
-                } else if pos.y <= context.ground_y && pos.y > context.ground_y - 5 {
-                    return Some(BlockEntry::new(i_dirt, 0));
-                } else if context.ground_y > pos.y {
-                    return Some(BlockEntry::new(i_stone, 0));
-                }
-                None
-            },
+            block_picker: basic_block_picker,
             surface_noise: |point, noise| {
                 let new_point = point / 3;
                 let new_point_arr = new_point.to_array();
@@ -132,27 +112,7 @@ pub fn setup_basic_biomes(biome_registry: &mut BiomeRegistry) {
             elevation: range(0.7..),
             temperature: range(..),
             moisture: range(..),
-            rule_source: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
-                let (i_grass, _) = block_registry.lookup_name_to_object(GRASS_BLOCK_NAME.as_ref()).unwrap();
-                let (i_dirt, _) = block_registry.lookup_name_to_object(DIRT_BLOCK_NAME.as_ref()).unwrap();
-                let (i_stone, _) = block_registry.lookup_name_to_object(STONE_BLOCK_NAME.as_ref()).unwrap();
-                let (i_snow_grass, _) = block_registry
-                    .lookup_name_to_object(SNOWY_GRASS_BLOCK_NAME.as_ref())
-                    .unwrap();
-
-                if context.ground_y == pos.y {
-                    return if pos.y >= 80 {
-                        Some(BlockEntry::new(i_snow_grass, 0))
-                    } else {
-                        Some(BlockEntry::new(i_grass, 0))
-                    };
-                } else if context.ground_y >= pos.y && pos.y > context.ground_y - 5 {
-                    return Some(BlockEntry::new(i_dirt, 0));
-                } else if context.ground_y > pos.y {
-                    return Some(BlockEntry::new(i_stone, 0));
-                }
-                None
-            },
+            block_picker: basic_block_picker,
             surface_noise: |point, noise| {
                 let new_point = point / 4;
                 let new_point_arr = new_point.to_array();
@@ -180,7 +140,7 @@ pub fn setup_basic_biomes(biome_registry: &mut BiomeRegistry) {
             elevation: range(..-0.1),
             temperature: range(..),
             moisture: range(0.5..),
-            rule_source: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
+            block_picker: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
                 let (i_stone, _) = block_registry.lookup_name_to_object(STONE_BLOCK_NAME.as_ref()).unwrap();
                 let (i_water, _) = block_registry.lookup_name_to_object(WATER_BLOCK_NAME.as_ref()).unwrap();
 
@@ -209,7 +169,7 @@ pub fn setup_basic_biomes(biome_registry: &mut BiomeRegistry) {
             elevation: range(-0.1..),
             temperature: range(..),
             moisture: range(0.5..),
-            rule_source: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
+            block_picker: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
                 let (i_stone, _) = block_registry.lookup_name_to_object(STONE_BLOCK_NAME.as_ref()).unwrap();
                 let (i_sand, _) = block_registry.lookup_name_to_object(SAND_BLOCK_NAME.as_ref()).unwrap();
 
@@ -236,7 +196,7 @@ pub fn setup_basic_biomes(biome_registry: &mut BiomeRegistry) {
             elevation: range(..),
             temperature: range(..),
             moisture: range(..),
-            rule_source: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
+            block_picker: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
                 let (i_stone, _) = block_registry.lookup_name_to_object(STONE_BLOCK_NAME.as_ref()).unwrap();
                 let (i_sand, _) = block_registry.lookup_name_to_object(SAND_BLOCK_NAME.as_ref()).unwrap();
                 let (i_water, _) = block_registry.lookup_name_to_object(WATER_BLOCK_NAME.as_ref()).unwrap();
@@ -266,7 +226,7 @@ pub fn setup_basic_biomes(biome_registry: &mut BiomeRegistry) {
             elevation: range(-0.1..0.3),
             temperature: range(..),
             moisture: range(0.5..),
-            rule_source: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
+            block_picker: |pos: AbsBlockPos, context: &Context, block_registry: &BlockRegistry| {
                 let (i_stone, _) = block_registry.lookup_name_to_object(STONE_BLOCK_NAME.as_ref()).unwrap();
                 let (i_dirt, _) = block_registry.lookup_name_to_object(DIRT_BLOCK_NAME.as_ref()).unwrap();
                 let (i_grass, _) = block_registry.lookup_name_to_object(GRASS_BLOCK_NAME.as_ref()).unwrap();

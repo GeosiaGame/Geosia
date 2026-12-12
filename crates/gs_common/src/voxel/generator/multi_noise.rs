@@ -10,16 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use bevy_math::{DVec2, IVec2, Vec3Swizzles};
-use gs_schemas::{
-    GsExtraData,
-    dependencies::itertools::{Itertools, iproduct},
-    registry::RegistryId,
-    voxel::{
-        biome::*,
-        chunk::Chunk,
-        voxeltypes::{BlockEntry, BlockRegistry, EMPTY_BLOCK_NAME},
-    },
-};
+
 use hashbrown::HashMap;
 use noise::{NoiseFn, OpenSimplex, Value};
 use serde::{Deserialize, Serialize};
@@ -28,13 +19,19 @@ use spade::handles::{FixedVertexHandle, VertexHandle};
 use spade::{DelaunayTriangulation, HasPosition, Point2, Triangulation};
 use tracing::debug;
 
+use gs_schemas::GsExtraData;
+use gs_schemas::coordinates::*;
+use gs_schemas::dependencies::itertools::{Itertools, iproduct};
+use gs_schemas::registry::{RegistryId, RegistryNameRef};
+use gs_schemas::voxel::{chunk::Chunk, chunk_storage::{ChunkStorage, PaletteStorage}};
+use gs_schemas::voxel::voxeltypes::*;
+
+use crate::prelude::*;
+use crate::voxel::biome::decorator::DecoratorRegistry;
+use crate::voxel::biome::*;
 use crate::voxel::biomes::*;
 use crate::voxel::generator::noises::*;
-use gs_schemas::coordinates::*;
-use gs_schemas::registry::RegistryNameRef;
-use gs_schemas::voxel::chunk_storage::{ChunkStorage, PaletteStorage};
-use gs_schemas::voxel::generation::decorator::DecoratorRegistry;
-use gs_schemas::voxel::generation::{Context, VoxelGenerator};
+use crate::voxel::generator::{Context, VoxelGenerator};
 
 /// Biome size in chunks
 ///
@@ -83,6 +80,7 @@ pub struct MultiNoiseGenerator {
     point_offset_noise: OpenSimplex,
 
     default_biome_id: RegistryId,
+    empty_biome_id: RegistryId,
 }
 
 impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
@@ -99,12 +97,12 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
             // Construct a new triangulation for this zone only.
             let mut delaunay = DelaunayTriangulation::new();
             let mut points = Vec::new();
-            for (x, z) in iproduct!(-2..=2, -2..=2) {
-                let mut position: DVec2 = DVec2::from(point.xz()) + DVec2::new(x as f64 * CHUNK_DIMD, z as f64 * CHUNK_DIMD);
+            for (x, z) in iproduct!(-2.0..=2.0, -2.0..=2.0) {
+                let mut position: DVec2 = DVec2::from(point.xz()) + DVec2::new(x * CHUNK_DIMD, z * CHUNK_DIMD);
                 position *= BIOME_SIZE * (GLOBAL_SCALE_MOD / CHUNK_DIMD);
                 let noise = CHUNK_DIMD
                     * 0.75
-                    * <OpenSimplex as NoiseNDTo2D<f64, f64, NOISE_DIMS>>::get_2d(&self.point_offset_noise, position.to_array());
+                    * <OpenSimplex as NoiseNDTo2D<f64, f64, DIMS>>::get_2d(&self.point_offset_noise, position.to_array());
                 let position = IVec2::new((position.x + noise) as i32, (position.y + noise) as i32);
 
                 let point = delaunay
@@ -127,26 +125,23 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
         }
 
         let vparams: [(SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64), i32); NOISE_TABLE_SIZE] = {
-            // FIXME this is UB.
             let mut vparams: [MaybeUninit<(SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64), i32)>; NOISE_TABLE_SIZE] = unsafe { MaybeUninit::uninit().assume_init() };
             for (i, v) in vparams[..].iter_mut().enumerate() {
                 let ix = (i % THREE_CHUNK_DIM_QUARTZ) as i32 - CHUNK_DIM_QUART;
                 let iz = ((i / THREE_CHUNK_DIM_QUARTZ) % THREE_CHUNK_DIM_QUARTZ) as i32 - CHUNK_DIM_QUART;
-                let (biomes, noise) = Self::find_biomes_at_point(
+                let (biomes, noise) = self.find_biomes_at_point(
                     IVec2::new(ix + point.x, iz + point.z),
                     &centers,
                 );
 
-                let h = Self::elevation_noise(
+                let h = self.elevation_noise(
                     IVec2::new(ix, iz),
                     IVec2::new(position.x, position.z),
                     &self.biome_registry,
                     &biomes,
                     &self.noises,
                 );
-                unsafe {
-                    std::ptr::write(v.as_mut_ptr(), (biomes, noise, h));
-                }
+                v.write((biomes, noise, h));
             }
             unsafe { std::mem::transmute(vparams) }
         };
@@ -188,7 +183,7 @@ impl<ED: GsExtraData> VoxelGenerator<ED> for MultiNoiseGenerator {
                         ground_y: height,
                         sea_level: 0, /* hardcoded for now... */
                     };
-                    let result = (biome.rule_source)(g_pos, &ctx, &self.block_registry);
+                    let result = (biome.block_picker)(g_pos, &ctx, &self.block_registry);
                     if let Some(result) = result {
                         chunk.blocks.put(b_pos, result);
                     }
@@ -244,12 +239,16 @@ impl MultiNoiseGenerator {
         block_registry: Arc<BlockRegistry>,
         decorator_registry: Arc<DecoratorRegistry>,
         default_biome: RegistryNameRef,
+        empty_biome: RegistryNameRef,
     ) -> Self {
         let seed_int = seed as u32;
 
         Self {
             default_biome_id: biome_registry.lookup_name_to_object(default_biome)
                 .expect(&format!("Default biome {default_biome} is invalid."))
+                .0,
+            empty_biome_id: biome_registry.lookup_name_to_object(empty_biome)
+                .expect(&format!("Default biome {empty_biome} is invalid."))
                 .0,
 
             biome_registry,
@@ -302,6 +301,7 @@ impl MultiNoiseGenerator {
     }
 
     fn elevation_noise(
+        self,
         in_chunk_quart_pos: IVec2,
         chunk_pos: IVec2,
         biome_registry: &BiomeRegistry,
@@ -319,6 +319,9 @@ impl MultiNoiseGenerator {
         let mut heights = 0.0;
         let mut weights = 0.0;
         for entry in blend {
+            if entry.id == self.empty_biome_id {
+                continue;
+            }
             let biome = entry.lookup(biome_registry).unwrap();
             let noise = nf(pos, biome);
             let strength = entry.weight * biome.blend_influence;
@@ -386,7 +389,6 @@ impl MultiNoiseGenerator {
             &mut d0.borders, &mut d0.neighbors, &mut d0.corners,
             edge.d1, edge.v0, edge.v1
         );
-
         let d1 = &mut centers[edge.d1];
         fill_triangulation_vertex_fields(
             edge_index,
@@ -401,7 +403,6 @@ impl MultiNoiseGenerator {
             &mut v0.protrudes, &mut v0.adjacent, &mut v0.touches,
             edge.v1, edge.d0, edge.d1
         );
-        // Corners point to Voronoi edges
         let v1 = &mut corners[edge.v1];
         fill_triangulation_vertex_fields(
             edge_index,
@@ -445,7 +446,7 @@ impl MultiNoiseGenerator {
     }
 
     /// returns: \[(delaunay edges, voronoi edges)\]
-    fn make_edges(vertex: &VertexHandle<DelaunayVertex>) -> Vec<(PointEdge, PointEdge)> {
+    fn make_edges(vertex: &VertexHandle<DelaunayVertex>) -> impl Iterator<Item = (PointEdge, PointEdge)> {
         let mut list_of_delaunay_edges = Vec::new();
         // iterate in clockwise order
         for edge in vertex.out_edges().rev() {
@@ -472,7 +473,6 @@ impl MultiNoiseGenerator {
                     None
                 }
             })
-            .collect_vec()
     }
 
     fn make_noise(noises: &TypedNoises, point: IVec2) -> NoiseValues {
@@ -530,14 +530,12 @@ impl MultiNoiseGenerator {
 
         if center.biome.is_none() {
             // could not find a biome
-            debug!("found no biome for point {:?}, noise values: {:?}. Using default biome.", center.point, center.noise);
-            center.biome = Some(self.default_biome_id);
-            let default_biome = self.biome_registry.lookup_id_to_object(self.default_biome_id);
-            debug!("picked {default_biome:?}");
+            debug!("found no biome for point {:?}, noise values: {:?}", center.point, center.noise);
         }
     }
 
     fn find_biomes_at_point(
+        self,
         point: IVec2,
         centers: &[Center],
     ) -> (SmallVec<[BiomeEntry; EXPECTED_BIOME_COUNT]>, (f64, f64, f64)) {
@@ -594,12 +592,16 @@ impl MultiNoiseGenerator {
             let &(ref center, weight) = node.deref();
             let Center { noise, biome, .. } = *center;
 
-            point_elevation += noise.elevation * weight;
-            point_temperature += noise.temperature * weight;
-            point_moisture += noise.moisture * weight;
-
             if let Some(biome) = biome {
-                if let Some(blend) = to_blend.iter_mut().find(|e| e.id == biome) {
+                if biome != self.empty_biome_id {
+                    continue;
+                }
+
+                point_elevation += noise.elevation * weight;
+                point_temperature += noise.temperature * weight;
+                point_moisture += noise.moisture * weight;
+
+                if let Some(blend) = to_blend.iter_mut().find(|&e| e.id == biome) {
                     blend.weight += weight;
                 } else {
                     to_blend.push(BiomeEntry {
@@ -609,6 +611,24 @@ impl MultiNoiseGenerator {
                 }
             }
         }
+/*
+        let mut to_blend = to_blend.as_array().map(|&s| s).unwrap_or_else(move || {
+            let mut val: [MaybeUninit<BiomeEntry>; EXPECTED_BIOME_COUNT] = [MaybeUninit::uninit(); EXPECTED_BIOME_COUNT];
+            for (v, &o) in val[..to_blend.len()].iter_mut().zip(&to_blend) {
+                v.write(o);
+            }
+            if to_blend.len() < EXPECTED_BIOME_COUNT {
+                let default_biome_entry = BiomeEntry::new(self.empty_biome_id);
+                for v in val[to_blend.len()..EXPECTED_BIOME_COUNT].iter_mut() {
+                    v.write(default_biome_entry);
+                }
+            }
+            unsafe { std::mem::transmute(val) }
+        });
+*/
+        let to_blend = to_blend.into_iter()
+            .sorted_by(|e1, e2| e2.weight.total_cmp(&e1.weight))
+            .collect();
 
         (to_blend, (point_elevation, point_temperature, point_moisture))
     }

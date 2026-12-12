@@ -4,10 +4,9 @@
 use std::sync::Arc;
 
 use gs_schemas::registry::RegistryDeserializationError;
-use gs_schemas::voxel::biome::BiomeRegistry;
-use gs_schemas::voxel::generation::decorator::DecoratorRegistry;
 use gs_schemas::voxel::voxeltypes::BlockRegistry;
 
+use crate::voxel::biome::{BiomeRegistry, decorator::DecoratorRegistry};
 use crate::entity::EntityRegistry;
 
 /// A struct holding all the relevant shared registries.

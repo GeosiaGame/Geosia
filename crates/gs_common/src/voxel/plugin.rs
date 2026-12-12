@@ -8,10 +8,8 @@ use gs_schemas::dependencies::itertools::Itertools;
 use gs_schemas::mutwatcher::{MutWatcher, RevisionNumber};
 use gs_schemas::schemas::network_capnp::{PacketId, chunk_data_stream_packet};
 use gs_schemas::schemas::new_packet_builder;
-use gs_schemas::voxel::biome::BiomeRegistry;
 use gs_schemas::voxel::chunk::Chunk;
 use gs_schemas::voxel::chunk_group::ChunkGroup;
-use gs_schemas::voxel::generation::decorator::DecoratorRegistry;
 use gs_schemas::voxel::voxeltypes::BlockRegistry;
 use gs_schemas::{GameSide, GsExtraData};
 use smallvec::SmallVec;
@@ -21,6 +19,7 @@ use crate::network::server_packet_handler::BootstrappedGameDataTag;
 use crate::network::transport::{PacketStream, PacketWrapper};
 use crate::prelude::*;
 use crate::voxel::persistence::ChunkPersistenceLayer;
+use crate::voxel::biome::{BiomeRegistry, decorator::DecoratorRegistry};
 use crate::{GameServer, GameServerResource};
 use crate::{InGameSystemSet, ServerData};
 

@@ -6,8 +6,8 @@ use gs_schemas::{
     voxel::{chunk::Chunk, chunk_storage::ChunkStorage, voxeltypes::BlockEntry},
 };
 
-use gs_schemas::voxel::generation::VoxelGenerator;
 use crate::prelude::*;
+use crate::voxel::generator::VoxelGenerator;
 
 /// A layer of blocks to generate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

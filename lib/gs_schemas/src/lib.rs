@@ -14,7 +14,6 @@ pub mod limits;
 pub mod math;
 pub mod mutwatcher;
 pub mod player;
-pub mod range;
 pub mod raycast;
 pub mod registry;
 pub mod savefile;

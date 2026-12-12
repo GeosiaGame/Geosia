@@ -5,13 +5,13 @@
 
 use bevy::prelude::FloatExt;
 
-use gs_schemas::coordinates::{InChunkPos, RelBlockPos, CHUNK_DIM};
+use gs_schemas::coordinates::{CHUNK_DIM, InChunkPos, RelBlockPos};
 use gs_schemas::dependencies::itertools::iproduct;
 use gs_schemas::registry::{RegistryDataSet, RegistryName};
 use gs_schemas::voxel::chunk_storage::ChunkStorage;
-use gs_schemas::voxel::generation::decorator::{DecoratorDefinition, DecoratorRegistry};
 use gs_schemas::voxel::voxeltypes::{BlockEntry, EMPTY_BLOCK_NAME};
 
+use crate::voxel::biome::decorator::{DecoratorDefinition, DecoratorRegistry};
 use crate::voxel::biomes::PLAINS_BIOME_NAME;
 use crate::voxel::blocks::{LEAVES_BLOCK_NAME, LOG_BLOCK_NAME};
 use crate::voxel::generator::noises::NoiseNDTo2D;

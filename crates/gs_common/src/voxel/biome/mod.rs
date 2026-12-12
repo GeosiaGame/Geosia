@@ -1,21 +1,22 @@
 //! All Biome-related types
 
-use super::{
-    generation::Context,
-    voxeltypes::{BlockEntry, BlockRegistry},
-};
-use crate::coordinates::AbsBlockPos;
-use crate::range::Range;
-use crate::registry::{Registry, RegistryId, RegistryName, RegistryObject};
-use bevy_color::Srgba;
+pub mod decorator;
+
 use bevy_math::IVec2;
+use gs_schemas::coordinates::AbsBlockPos;
+use gs_schemas::registry::{Registry, RegistryObject};
+use gs_schemas::voxel::voxeltypes::{BlockEntry, BlockRegistry};
 use noise::NoiseFn;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display};
 use std::hash::{Hash, Hasher};
 
+use crate::prelude::*;
+use crate::range::Range;
+use crate::voxel::generator::Context;
+
 /// Amount of dimensions used for world generation. 2 -> no looping; 3 -> looping in 1 horizontal direction; 4 -> looping in both horizontal directions
-pub const DIMS: usize = 2;
+pub const DIMS: usize = 2; //4; 
 
 /// Global scale modification, every other value is multiplied with this.
 pub const GLOBAL_SCALE_MOD: f64 = 64.0;
@@ -50,16 +51,13 @@ impl BiomeEntry {
 }
 
 /// A block placement function.
-pub type BlockRuleSourceFunction = fn(pos: AbsBlockPos, ctx: &Context, registry: &BlockRegistry) -> Option<BlockEntry>;
+pub type BlockPicker = fn(pos: AbsBlockPos, ctx: &Context, registry: &BlockRegistry) -> Option<BlockEntry>;
 /// A surface noise function.
 /// Return
-pub type SurfaceNoiseFunction = fn(pos: IVec2, noise: &Box<dyn NoiseFn<i32, DIMS> + Send + Sync>) -> f64;
-
-/// A named registry of biome definitions.
-pub type BiomeRegistry = Registry<BiomeDefinition>;
+pub type SurfaceNoise = fn(pos: IVec2, noise: &Box<dyn NoiseFn<i32, DIMS> + Send + Sync>) -> f64;
 
 /// A definition of a biome type, specifying properties such as registry name, shape, textures.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone)]
 pub struct BiomeDefinition {
     /// The unique registry name
     pub name: RegistryName,
@@ -74,11 +72,9 @@ pub struct BiomeDefinition {
     /// Moisture of this biome.
     pub moisture: Range<f64>,
     /// The block placement rule source for this biome.
-    #[serde(default = "get_empty_rule_source", skip)]
-    pub rule_source: BlockRuleSourceFunction,
+    pub block_picker: BlockPicker,
     /// The noise function for this biome.
-    #[serde(default = "get_empty_surface_noise", skip)]
-    pub surface_noise: SurfaceNoiseFunction,
+    pub surface_noise: SurfaceNoise,
     /// The strength of this biome in the blending step.
     pub blend_influence: f64,
     /// The strength of this biome in the block placement step.
@@ -110,10 +106,13 @@ impl Hash for BiomeDefinition {
 }
 
 impl RegistryObject for BiomeDefinition {
-    fn registry_name(&self) -> crate::registry::RegistryNameRef {
+    fn registry_name(&self) -> RegistryNameRef {
         self.name.as_ref()
     }
 }
+
+/// A named registry of biome definitions.
+pub type BiomeRegistry = Registry<BiomeDefinition>;
 
 /// Different noise layers for biome generation.
 pub struct Noises<Base, Elevation, Temperature, Moisture, Weird>
@@ -147,22 +146,9 @@ pub static VOID_BIOME: BiomeDefinition = BiomeDefinition {
     elevation: Range::None,
     temperature: Range::None,
     moisture: Range::None,
-    rule_source: |_pos, _ctx, _block_reg| None,
+    block_picker: |_pos, _ctx, _block_reg| None,
     surface_noise: |_point, _noise| 0.0,
     blend_influence: 0.0,
     block_influence: 0.0,
     can_generate: false,
 };
-
-/// No-op rule source
-pub const EMPTY_RULE_SOURCE: BlockRuleSourceFunction = |_pos, _ctx, _reg| None;
-/// Empty surface noise function
-pub const EMPTY_SURFACE_NOISE: SurfaceNoiseFunction = |_pos, _noise| 0.0;
-
-const fn get_empty_rule_source() -> BlockRuleSourceFunction {
-    EMPTY_RULE_SOURCE
-}
-
-const fn get_empty_surface_noise() -> SurfaceNoiseFunction {
-    EMPTY_SURFACE_NOISE
-}
