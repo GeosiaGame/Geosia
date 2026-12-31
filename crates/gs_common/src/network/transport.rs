@@ -1,5 +1,6 @@
 //! Network transport implementations - local message passing for singleplayer&unit tests and QUIC for multiplayer
 
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use capnp::Word;
@@ -13,6 +14,7 @@ use gs_schemas::schemas::{AlignedBytesMut, CapnpBuilder, read_leb128, read_packe
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{Connection, Endpoint, RecvStream, SendStream, VarInt};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::version::TLS13;
 use rustls::{DigitallySignedStruct, Error, SignatureScheme, SupportedProtocolVersion};
@@ -91,9 +93,14 @@ pub static ALPN_GEOSIA: &[&[u8]] = &[b"game-geosia/1"];
 /// The supported TLS versions used by this game.
 pub static TLS_PROTO_VERSIONS: &[&SupportedProtocolVersion] = &[&TLS13];
 
+static QUINN_CRYPTO_PROVIDER: LazyLock<Arc<CryptoProvider>> =
+    LazyLock::new(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+
 /// Makes a simple QUINN endpoint client config object.
 pub fn quinn_client_config() -> quinn::ClientConfig {
-    let mut crypto = rustls::ClientConfig::builder_with_protocol_versions(TLS_PROTO_VERSIONS)
+    let mut crypto = rustls::ClientConfig::builder_with_provider(QUINN_CRYPTO_PROVIDER.clone())
+        .with_protocol_versions(TLS_PROTO_VERSIONS)
+        .unwrap()
         .dangerous()
         .with_custom_certificate_verifier(NoopServerTlsVerification::new())
         .with_no_client_auth();
@@ -107,7 +114,9 @@ pub fn quinn_server_config() -> quinn::ServerConfig {
     let key = PrivateKeyDer::Pkcs8(cert.signing_key.serialize_der().into());
     let cert = cert.cert.into();
 
-    let mut crypto = rustls::ServerConfig::builder_with_protocol_versions(TLS_PROTO_VERSIONS)
+    let mut crypto = rustls::ServerConfig::builder_with_provider(QUINN_CRYPTO_PROVIDER.clone())
+        .with_protocol_versions(TLS_PROTO_VERSIONS)
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)
         .unwrap();
