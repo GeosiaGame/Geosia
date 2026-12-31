@@ -2,7 +2,7 @@
 use std::fmt::{Display, Formatter};
 use std::hash::Hash;
 use std::num::{NonZeroU32, TryFromIntError};
-use std::str::Utf8Error;
+use std::str::{FromStr, Utf8Error};
 use std::sync::Arc;
 
 use bytemuck::{PodInOption, TransparentWrapper, ZeroableInOption};
@@ -244,18 +244,26 @@ impl<'s> TryFrom<&'s str> for RegistryNameRef<'s> {
     }
 }
 
-impl TryFrom<&str> for RegistryName {
-    type Error = RegistryNameParseError;
+impl FromStr for RegistryName {
+    type Err = RegistryNameParseError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         let (ns, key) = value.split_once(':').ok_or(RegistryNameParseError::MissingColon)?;
         Self::new(ns, key)
     }
 }
 
+impl<'s> TryFrom<&'s str> for RegistryName {
+    type Error = <Self as FromStr>::Err;
+
+    fn try_from(value: &'s str) -> Result<Self, Self::Error> {
+        <Self as FromStr>::from_str(value)
+    }
+}
+
 impl FromSql for RegistryName {
     fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
-        Self::try_from(value.as_str()?).map_err(|e| rusqlite::types::FromSqlError::Other(e.into()))
+        Self::from_str(value.as_str()?).map_err(|e| rusqlite::types::FromSqlError::Other(e.into()))
     }
 }
 

@@ -29,9 +29,9 @@ jobs:
       matrix:
         os: [ ubuntu-26.04 ]
         rust:
-          - version: '1.99.0'
+          - version: '1.101.0'
             name: 'stable'
-          - version: 'nightly-2026-09-30'
+          - version: 'nightly-2026-12-31'
             name: 'nightly'
     env:
       RUST_BACKTRACE: full
