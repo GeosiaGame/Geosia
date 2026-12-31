@@ -151,6 +151,9 @@ fn client_chunk_mesher_system(
     let loaded_chunks = voxels.loaded_chunks();
     let mut chunk_mutations: Vec<(AbsChunkPos, MutWatcher<ChunkMeshState>)> = Vec::new();
 
+    // TODO: Settings should allow configuring this
+    let mut allowed_per_frame = 2;
+
     for (&pos, chunk) in loaded_chunks.chunks.iter() {
         let _span = info_span!("client_mesh_chunk", pos = %pos).entered();
         let old_mesh = chunk.extra_data.mesh.as_ref();
@@ -165,6 +168,10 @@ fn client_chunk_mesher_system(
         let Some(neighbors) = loaded_chunks.get_neighborhood_around(pos).transpose_option() else {
             continue;
         };
+        allowed_per_frame -= 1;
+        if allowed_per_frame < 0 {
+            break;
+        }
         let chunk_mesh = match mesh_from_chunk(&block_registry, &neighbors) {
             Ok(mesh) => mesh,
             Err(e) => {
