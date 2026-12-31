@@ -180,6 +180,7 @@ impl From<AbsBlockPos> for WorldPos {
 impl Add<Vec3A> for WorldPos {
     type Output = WorldPos;
 
+    #[inline]
     fn add(self, rhs: Vec3A) -> Self::Output {
         let other_as_pos = WorldPos::from_vec3(rhs);
         self.add_components(other_as_pos)
@@ -189,6 +190,7 @@ impl Add<Vec3A> for WorldPos {
 impl Add<DVec3> for WorldPos {
     type Output = WorldPos;
 
+    #[inline]
     fn add(self, rhs: DVec3) -> Self::Output {
         let other_as_pos = WorldPos::from_dvec3(rhs);
         self.add_components(other_as_pos)
@@ -198,6 +200,7 @@ impl Add<DVec3> for WorldPos {
 impl Sub for WorldPos {
     type Output = DVec3;
 
+    #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
         Self {
             // It's fine to break the abs/rel type system here as it's immediately converted to DVec3
@@ -209,6 +212,7 @@ impl Sub for WorldPos {
 }
 
 impl Default for WorldPos {
+    #[inline]
     fn default() -> Self {
         Self::ZERO
     }
@@ -258,6 +262,7 @@ pub fn zpack_3d_naive(vec: IVec3) -> u128 {
     out
 }
 
+#[inline]
 const fn bit_repeat(pattern: u128, len: u32) -> u128 {
     if len >= 128 || len == 0 {
         pattern
@@ -689,6 +694,7 @@ impl InChunkRange {
     pub const WHOLE_CHUNK: Self = Self::from_corners(InChunkPos::ZERO, InChunkPos::MAX);
 
     /// Constructs a new range from two (inclusive) corner positions.
+    #[inline]
     pub const fn from_corners(a: InChunkPos, b: InChunkPos) -> Self {
         // Min/max manually implemented to allow for `const` calls
         let (min_x, max_x) = if a.0.x < b.0.x {
@@ -735,6 +741,7 @@ impl InChunkRange {
     }
 
     /// Returns an iterator over all the coordinates inside this range, in XZY order.
+    #[inline]
     pub fn iter_xzy(self) -> impl Iterator<Item = InChunkPos> {
         itertools::iproduct!(
             self.min.y..=self.max.y,
@@ -750,6 +757,7 @@ impl AbsChunkRange {
     pub const BLOCK_AT_ZERO: Self = Self::from_corners(AbsChunkPos::ZERO, AbsChunkPos::ZERO);
 
     /// Constructs a new range from two (inclusive) corner positions.
+    #[inline]
     pub const fn from_corners(a: AbsChunkPos, b: AbsChunkPos) -> Self {
         // Min/max manually implemented to allow for `const` calls
         let (min_x, max_x) = if a.0.x < b.0.x {
@@ -773,16 +781,19 @@ impl AbsChunkRange {
     }
 
     /// Returns the corner with the smallest coordinates.
+    #[inline]
     pub const fn min(self) -> AbsChunkPos {
         self.min
     }
 
     /// Returns the corner with the largest coordinates.
+    #[inline]
     pub const fn max(self) -> AbsChunkPos {
         self.max
     }
 
     /// Returns an iterator over all the coordinates inside this range, in XZY order.
+    #[inline]
     pub fn iter_xzy(self) -> impl Iterator<Item = AbsChunkPos> {
         itertools::iproduct!(
             self.min.y..=self.max.y,
@@ -797,6 +808,7 @@ impl AbsChunkRange {
 impl_simple_ivec3_newtype!(AbsChunkPos);
 
 impl From<AbsBlockPos> for AbsChunkPos {
+    #[inline]
     fn from(value: AbsBlockPos) -> Self {
         Self::new(
             value.x.div_euclid(CHUNK_DIM),
@@ -807,6 +819,7 @@ impl From<AbsBlockPos> for AbsChunkPos {
 }
 
 impl FromSql for AbsChunkPos {
+    #[inline]
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
         let blob = value.as_blob()?;
         let packed = u128::from_be_bytes(blob.try_into().map_err(|_| FromSqlError::InvalidBlobSize {
@@ -818,6 +831,7 @@ impl FromSql for AbsChunkPos {
 }
 
 impl ToSql for AbsChunkPos {
+    #[inline]
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         let value: Value = self.into();
         Ok(ToSqlOutput::Owned(value))
@@ -825,6 +839,7 @@ impl ToSql for AbsChunkPos {
 }
 
 impl From<&AbsChunkPos> for Value {
+    #[inline]
     fn from(value: &AbsChunkPos) -> Self {
         let packed = value.as_zpack();
         let blob = u128::to_be_bytes(packed);
@@ -872,28 +887,34 @@ impl Display for AbsChunkPos {
 }
 
 impl PartialOrd for AbsChunkPos {
+    #[inline]
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
 
+    #[inline]
     fn lt(&self, other: &Self) -> bool {
         self.as_zpack() < other.as_zpack()
     }
 
+    #[inline]
     fn le(&self, other: &Self) -> bool {
         self.as_zpack() <= other.as_zpack()
     }
 
+    #[inline]
     fn gt(&self, other: &Self) -> bool {
         self.as_zpack() > other.as_zpack()
     }
 
+    #[inline]
     fn ge(&self, other: &Self) -> bool {
         self.as_zpack() >= other.as_zpack()
     }
 }
 
 impl Ord for AbsChunkPos {
+    #[inline]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.as_zpack().cmp(&other.as_zpack())
     }
@@ -913,6 +934,7 @@ impl Display for RelChunkPos {
 impl_simple_ivec3_newtype!(AbsBlockPos);
 
 impl From<AbsChunkPos> for AbsBlockPos {
+    #[inline]
     fn from(value: AbsChunkPos) -> Self {
         Self(value.0 * IVec3::splat(CHUNK_DIM))
     }
@@ -920,6 +942,7 @@ impl From<AbsChunkPos> for AbsBlockPos {
 
 impl AbsBlockPos {
     /// Splits the block position into the coordinate of the chunk and coordinate of the block within that chunk
+    #[inline]
     pub fn split_chunk_component(self) -> (AbsChunkPos, InChunkPos) {
         (
             AbsChunkPos::new(
@@ -981,28 +1004,34 @@ impl Display for AbsBlockPos {
 }
 
 impl PartialOrd for AbsBlockPos {
+    #[inline]
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
 
+    #[inline]
     fn lt(&self, other: &Self) -> bool {
         self.as_zpack() < other.as_zpack()
     }
 
+    #[inline]
     fn le(&self, other: &Self) -> bool {
         self.as_zpack() <= other.as_zpack()
     }
 
+    #[inline]
     fn gt(&self, other: &Self) -> bool {
         self.as_zpack() > other.as_zpack()
     }
 
+    #[inline]
     fn ge(&self, other: &Self) -> bool {
         self.as_zpack() >= other.as_zpack()
     }
 }
 
 impl Ord for AbsBlockPos {
+    #[inline]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.as_zpack().cmp(&other.as_zpack())
     }
@@ -1013,6 +1042,7 @@ impl_simple_ivec3_newtype!(RelBlockPos);
 impl_rel_abs_pair!(RelBlockPos, AbsBlockPos);
 
 impl From<RelChunkPos> for RelBlockPos {
+    #[inline]
     fn from(value: RelChunkPos) -> Self {
         Self(value.0 * IVec3::splat(CHUNK_DIM))
     }

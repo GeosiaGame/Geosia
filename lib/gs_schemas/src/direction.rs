@@ -44,6 +44,7 @@ impl Direction {
 
     /// Calculates the direction with the sign flipped (X+ -> X- etc.)
     #[must_use]
+    #[inline]
     pub fn opposite(self) -> Self {
         use Direction::*;
         match self {
@@ -73,6 +74,7 @@ impl Direction {
     }
 
     /// Tries to convert an integer vector into a direction if it's precisely an axis-aligned unit vector.
+    #[inline]
     pub fn try_from_ivec(v: IVec3) -> Option<Self> {
         let va: [i32; 3] = v.into();
         match va {
@@ -87,6 +89,7 @@ impl Direction {
     }
 
     /// Converts the direction into an axis-aligned integer unit vector.
+    #[inline]
     pub fn as_ivec(self) -> IVec3 {
         use Direction::*;
         match self {
@@ -100,6 +103,7 @@ impl Direction {
     }
 
     /// Converts the direction into an axis-aligned floating point unit vector.
+    #[inline]
     pub fn as_vec(self) -> Vec3A {
         use Direction::*;
         match self {
@@ -113,6 +117,7 @@ impl Direction {
     }
 
     /// Converts a direction index (from [`Self::as_index`]) into a Direction, or None if not valid.
+    #[inline]
     pub fn try_from_index(idx: usize) -> Option<Self> {
         use Direction::*;
         match idx {
@@ -127,6 +132,7 @@ impl Direction {
     }
 
     /// Provides the index of the axis of the direction: 0 for X, 1 for Y and 2 for Z.
+    #[inline]
     pub fn as_axis_index(self) -> usize {
         use Direction::*;
         match self {
@@ -141,6 +147,7 @@ impl Direction {
 
     /// Converts the direction into an index:
     /// 0 for X-, 1 for X+, 2 for Y-, 3 for Y+, 4 for Z-, 5 for Z+.
+    #[inline]
     pub fn as_index(self) -> usize {
         use Direction::*;
         match self {
@@ -154,6 +161,7 @@ impl Direction {
     }
 
     /// Checks if the direction is facing the positive direction of its axis.
+    #[inline]
     pub fn is_positive(self) -> bool {
         use Direction::*;
         match self {
@@ -163,6 +171,7 @@ impl Direction {
     }
 
     /// Checks if the direction is facing the negative direction of its axis.
+    #[inline]
     pub fn is_negative(self) -> bool {
         use Direction::*;
         match self {
@@ -172,6 +181,7 @@ impl Direction {
     }
 
     /// Vector cross product of two directions (right-handed)
+    #[inline]
     pub fn cross(a: Self, b: Self) -> Option<Self> {
         let aidx = a.as_index();
         let bidx = b.as_index();
@@ -199,6 +209,7 @@ impl Debug for OctahedralOrientation {
 }
 
 impl Default for OctahedralOrientation {
+    #[inline]
     fn default() -> Self {
         Self {
             right: Direction::RIGHT,
@@ -209,11 +220,13 @@ impl Default for OctahedralOrientation {
 
 impl OctahedralOrientation {
     /// A default orientation of local right&up aligning with global right&up.
+    #[inline]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Tries to construct an orientation from the given local directions.
+    #[inline]
     pub fn try_from_directions(right: Direction, up: Direction, front: Direction) -> Option<Self> {
         if Direction::cross(right, up) != Some(front) {
             None
@@ -223,6 +236,7 @@ impl OctahedralOrientation {
     }
 
     /// Constructs an orientation from a local right&up direction, calculating the front direction
+    #[inline]
     pub fn from_right_up(right: Direction, up: Direction) -> Option<Self> {
         if Direction::cross(right, up).is_none() {
             None
@@ -232,16 +246,19 @@ impl OctahedralOrientation {
     }
 
     /// Constructs an orientation from a local up&front direction, calculating the right direction
+    #[inline]
     pub fn from_up_front(up: Direction, front: Direction) -> Option<Self> {
         Direction::cross(up, front).map(|right| Self { right, up })
     }
 
     /// Constructs an orientation from a local front&right direction, calculating the up direction
+    #[inline]
     pub fn from_front_right(front: Direction, right: Direction) -> Option<Self> {
         Direction::cross(front, right).map(|up| Self { right, up })
     }
 
     /// Converts itself into an index in the range 0..24 (not inclusive)
+    #[inline]
     pub fn to_index(self) -> usize {
         // 0..6
         let right_idx = self.right.as_index();
@@ -256,6 +273,7 @@ impl OctahedralOrientation {
     }
 
     /// Converts an index (0..24, as returned from [`Self::to_index`]) to an orientation
+    #[inline]
     pub fn try_from_index(i: usize) -> Option<Self> {
         if i >= 24 {
             None
@@ -276,6 +294,7 @@ impl OctahedralOrientation {
     }
 
     /// M * v will rotate the vector v to match this orientation
+    #[inline]
     pub fn to_matrix(self) -> Mat3A {
         Mat3A::from_cols(
             self.right().as_ivec().as_vec3a(),
@@ -285,61 +304,73 @@ impl OctahedralOrientation {
     }
 
     /// Rotates a global direction to the local space of this orientation.
+    #[inline]
     pub fn apply_to_dir(self, dir: Direction) -> Direction {
         APPLY_UNAPPLY_LUT[dir.as_index() * 24 + self.to_index()].0
     }
 
     /// Rotates a global direction vector to the local space of this orientation.
+    #[inline]
     pub fn apply_to_ivec(self, vec: IVec3) -> IVec3 {
         (self.to_matrix() * vec.as_vec3a()).as_ivec3()
     }
 
     /// Rotates a global direction vector to the local space of this orientation.
+    #[inline]
     pub fn apply_to_vec(self, vec: Vec3A) -> Vec3A {
         self.to_matrix() * vec
     }
 
     /// Rotates a direction in the local space of this orientation to the global space.
+    #[inline]
     pub fn unapply_to_dir(self, dir: Direction) -> Direction {
         APPLY_UNAPPLY_LUT[dir.as_index() * 24 + self.to_index()].1
     }
 
     /// Rotates a direction vector in the local space of this orientation to the global space.
+    #[inline]
     pub fn unapply_to_ivec(self, vec: IVec3) -> IVec3 {
         (self.to_matrix().transpose() * vec.as_vec3a()).as_ivec3()
     }
 
     /// Rotates a direction vector in the local space of this orientation to the global space.
+    #[inline]
     pub fn unapply_to_vec(self, vec: Vec3A) -> Vec3A {
         self.to_matrix().transpose() * vec
     }
 
     /// The local "right" direction converted to the global space
+    #[inline]
     pub fn right(self) -> Direction {
         self.right
     }
 
     /// The local "up" direction converted to the global space
+    #[inline]
     pub fn up(self) -> Direction {
         self.up
     }
 
     /// The local "front" direction converted to the global space
+    #[inline]
     pub fn front(self) -> Direction {
         Direction::cross(self.right, self.up).unwrap()
     }
 
     /// The local "left" direction converted to the global space
+    #[inline]
     pub fn left(self) -> Direction {
         self.right.opposite()
     }
 
     /// The local "down" direction converted to the global space
+    #[inline]
     pub fn down(self) -> Direction {
         self.up.opposite()
     }
 
     /// The local "back" direction converted to the global space
+    #[inline]
     pub fn back(self) -> Direction {
         Direction::cross(self.up, self.right).unwrap()
     }
